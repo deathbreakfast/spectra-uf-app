@@ -43,6 +43,7 @@ pub async fn ensure_table_query_permissions(valence: &valence::Valence) -> Resul
         }
         service::create_permission(
             PermissionCreateInput {
+                display_name: String::new(),
                 name: perm_name,
                 description: format!("Query Spectra table or metric `{table}`"),
                 owners_group_id: String::new(),
