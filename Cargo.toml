@@ -110,8 +110,8 @@ wasm-bindgen = "=0.2.126"
 web-sys = { version = "=0.3.103", features = ["CssStyleDeclaration", "Document", "DomRect", "Element", "EventTarget", "HtmlElement", "MediaQueryList", "Node", "Storage", "Window"] }
 uuid = { version = "1", features = ["v4"] }
 
-spectra-core = { package = "uf-spectra-core", git = "https://github.com/deathbreakfast/spectra", branch = "main", default-features = false }
-spectra = { package = "uf-spectra", git = "https://github.com/deathbreakfast/spectra", branch = "main", default-features = false, features = ["mem"] }
+spectra-core = { package = "uf-spectra-core", git = "https://github.com/unified-field-dev/Spectra", branch = "main", default-features = false }
+spectra = { package = "uf-spectra", git = "https://github.com/unified-field-dev/Spectra", branch = "main", default-features = false, features = ["mem"] }
 gauge = { git = "https://github.com/unified-field-dev/gauge", branch = "main", default-features = false }
 higgs = { git = "https://github.com/unified-field-dev/higgs", branch = "main", default-features = false }
 higgs-host = { git = "https://github.com/unified-field-dev/higgs", branch = "main", default-features = false }
@@ -139,15 +139,6 @@ inventory = "0.3"
 
 
 
-
-# Gauge, uf-product and lepton-shell depend on the uf-dev spectra; resolve them to the same
-# spectra the workspace uses so the process has one schema registry and one router.
-[patch."https://github.com/unified-field-dev/spectra"]
-uf-spectra = { git = "https://github.com/deathbreakfast/spectra", branch = "main" }
-uf-spectra-core = { git = "https://github.com/deathbreakfast/spectra", branch = "main" }
-spectra-macros = { git = "https://github.com/deathbreakfast/spectra", branch = "main" }
-spectra-runtime = { git = "https://github.com/deathbreakfast/spectra", branch = "main" }
-spectra-backend-mem = { git = "https://github.com/deathbreakfast/spectra", branch = "main" }
 
 # Unify crates.io uf-valence / chronon / orbital onto the git tree.
 [patch.crates-io]
