@@ -178,6 +178,7 @@ fn seed_order_rows(recent: chrono::DateTime<Utc>) {
         try_log_event_at(
             E2E_ORDERS_TABLE,
             &json!({
+                "_callsite": null,
                 "order_id": format!("e2e-order-{i}"),
                 "status": status,
                 "region": region,
@@ -240,6 +241,7 @@ async fn seed_spectra_rows(
     try_log_event_at(
         E2E_EVENT_TABLE,
         &json!({
+            "_callsite": null,
             "id": "e2e-event-1",
             "message": "Playwright seed row",
             "severity": "info",
@@ -250,6 +252,7 @@ async fn seed_spectra_rows(
     try_log_event_at(
         E2E_EVENT_TABLE,
         &json!({
+            "_callsite": null,
             "id": "e2e-event-2",
             "message": "Second info row",
             "severity": "info",
@@ -260,6 +263,7 @@ async fn seed_spectra_rows(
     try_log_event_at(
         E2E_EVENT_TABLE,
         &json!({
+            "_callsite": null,
             "id": "e2e-event-warn",
             "message": "Warn severity row",
             "severity": "warn",
@@ -270,6 +274,7 @@ async fn seed_spectra_rows(
     try_log_event_at(
         E2E_EVENT_TABLE,
         &json!({
+            "_callsite": null,
             "id": "e2e-event-stale",
             "message": "Stale row outside 1h window",
             "severity": "info",
@@ -277,6 +282,8 @@ async fn seed_spectra_rows(
         }),
         stale,
     );
+    // The plain rows above and below carry a null `_callsite`, because `try_log_event_at` stamps
+    // this file otherwise; the graph counts them as untracked.
     // Rows stamped like a generated `*Logger` call: two lines in one file, one in another, and
     // one older than the graph's default 24h window.
     for (file, line, ts) in [
@@ -300,6 +307,7 @@ async fn seed_spectra_rows(
         try_log_event_at(
             E2E_EVENT_TABLE,
             &json!({
+                "_callsite": null,
                 "id": format!("e2e-bulk-{i}"),
                 "message": format!("Bulk paging row {i}"),
                 "severity": "info",
