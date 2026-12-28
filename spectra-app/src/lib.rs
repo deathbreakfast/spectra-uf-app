@@ -23,11 +23,16 @@
 //!   [Get started](#explore-events)
 //! - **Metric explore** — [`MetricExplorePage`] loads time-series and headline stats via
 //!   [`query_metrics`]. [Get started](#explore-metrics)
-//! - **Seed dashboards** — [`DashboardIndexPage`] and [`DashboardDetailPage`] chart the
-//!   curated Photon throughput and Valence DB activity presets from
-//!   `spectra_backend::dashboard_presets`, one [`query_metrics`] call per panel.
-//! - **Callsite graph** — [`CallsiteGraphPage`] links the source lines that logged event rows to
-//!   the tables they wrote, via [`get_callsite_graph`]. [Get started](#trace-emit-sites)
+//! - **Dashboards** — [`DashboardIndexPage`] lists saved dashboards (yours, shared with you,
+//!   and the built-ins) and [`DashboardDetailPage`] shows one: a toolbar for range, variables
+//!   and filters, collapsible sections, and chart, table and text panels. Panels the viewer
+//!   can't query show locked and never fetch; personal fields are masked.
+//!   [`server::get_dashboard_view`] and [`server::query_dashboard_panel`] load them.
+//!   Owners and editors change one on [`DashboardEditPage`]: a twelve-column grid with drag,
+//!   resize and keyboard moves, sections, text panels and variables, saved with
+//!   [`server::save_dashboard`] against the version the edit started from.
+//! - **Callsite graph** — [`CallsiteGraphPage`] links the source lines that wrote event rows
+//!   and metric points to the tables and metrics they wrote, via [`get_callsite_graph`]. [Get started](#trace-emit-sites)
 //! - **Server function wrappers** — [`mod@server`] Higgs `#[server]` fns, per-table Gauge
 //!   checks via [`require_spectra_query`], and re-exports of [`spectra_backend`] helpers.
 //! - **Permission manifest** — [`SpectraPermission`] and [`SPECTRA_QUERY_PERMISSION`] for
@@ -199,8 +204,9 @@
 //! | Path | Page | Key server fn(s) |
 //! |---|---|---|
 //! | `/spectra` | [`SpectraHomePage`] | [`list_schema_metadata`] |
-//! | `/spectra/dashboards` | [`DashboardIndexPage`] | none (static presets) |
-//! | `/spectra/dashboards/:id` | [`DashboardDetailPage`] | [`query_metrics`] |
+//! | `/spectra/dashboards` | [`DashboardIndexPage`] | [`server::list_dashboards`] |
+//! | `/spectra/dashboards/:id` | [`DashboardDetailPage`] | [`server::get_dashboard_view`], [`server::query_dashboard_panel`] |
+//! | `/spectra/dashboards/:id/edit` | [`DashboardEditPage`] | [`server::get_dashboard_view`], [`server::save_dashboard`], [`server::list_versions`] |
 //! | `/spectra/schema` | [`SchemaIndexPage`] | [`list_schema_metadata`] |
 //! | `/spectra/schema/:name` | [`SchemaDetailPage`] | [`get_schema_metadata`] |
 //! | `/spectra/schema/:name/explore` | [`EventExplorePage`] | [`query_events`], [`query_event_aggregate`] |
@@ -235,17 +241,18 @@
 //!
 //! ## Trace emit sites
 //!
-//! Generated `*Logger` helpers stamp each event row with the `file` and `line` of the call that
-//! wrote it. [`CallsiteGraphPage`] at `/spectra/graph` folds the newest rows of every event table
-//! the operator may query into one node per `file:line`, drawn beside the table it writes, with a
-//! row count per node and a full list below. A 1h, 6h, 24h, or 7d window sets how far back the
-//! scan reaches. Open this route to find which code path is filling a table.
+//! Spectra stamps each event row and each metric point from a generated `*Recorder` with the
+//! `file`, `line` and module of the call that wrote it. [`CallsiteGraphPage`] at `/spectra/graph`
+//! folds the newest rows of every event table and the points of every metric the operator may
+//! query into one node per `file:line`, with an arrow to the table it writes (yellow) or the
+//! metric it records (blue), a row or point count per node, and a full list below. A 1h, 6h,
+//! 24h, or 7d window sets how far back the scan reaches, and Show narrows the graph to tables or
+//! metrics. Open this route to find which code path is filling a table or moving a metric.
 //!
 //! **Prerequisites:** Routes mounted; `QueryTable`; per-table Gauge `spectra.query.{table}` for
-//! each table that should appear; rows written through a generated logger. Rows written any other
-//! way have no callsite and are counted in a notice, not drawn. Metrics carry no callsite, so they
-//! never appear. Each table contributes at most its newest 1000 rows, and the page says when a
-//! table had more.
+//! each table or metric that should appear. Rows with no callsite are counted in a notice, not
+//! drawn; metric points without one (gauges, direct `try_record_*` calls) are skipped. Each table
+//! contributes at most its newest 1000 rows, and the page says when a table had more.
 //!
 //! ```rust,ignore
 //! use spectra_app::{get_callsite_graph, CallsiteGraphPage};
@@ -253,12 +260,13 @@
 //! let _page: CallsiteGraphPage;
 //! let graph = get_callsite_graph(24).await?;
 //! for site in &graph.sites {
-//!     println!("{}:{} wrote {} rows to {}", site.file, site.line, site.count, site.table);
+//!     println!("{}:{} wrote {} to {}", site.file, site.line, site.count, site.target);
 //! }
 //! ```
 //!
-//! On success `sites` is sorted by file, line, then table, and `tables` lists each table that has
-//! at least one site. With no Spectra backend installed the graph comes back empty.
+//! On success `sites` is sorted by file, line, kind, then target; `tables` and `metrics` list
+//! each target that has at least one site, and `hidden_tables` names the tables the caller
+//! can't query. An empty graph says why in `empty`: no backend, no grants, or nothing logged.
 //!
 //! ## Where to look next
 //!
@@ -307,13 +315,13 @@ pub use permissions::SpectraPermission;
 
 pub use layout::SpectraLayout;
 pub use lazy_routes::{
-    prefetch_family, CallsiteGraphRoute, DashboardDetailRoute, DashboardIndexRoute,
-    EventExploreRoute, MetricExploreRoute, SchemaDetailRoute, SchemaIndexRoute, SpectraHomeRoute,
-    SpectraLayoutRouteView,
+    prefetch_family, CallsiteGraphRoute, DashboardDetailRoute, DashboardEditRoute,
+    DashboardIndexRoute, EventExploreRoute, MetricExploreRoute, SchemaDetailRoute,
+    SchemaIndexRoute, SpectraHomeRoute, SpectraLayoutRouteView,
 };
 pub use pages::{
-    CallsiteGraphPage, DashboardDetailPage, DashboardIndexPage, EventExplorePage,
-    MetricExplorePage, SchemaDetailPage, SchemaIndexPage, SpectraHomePage,
+    CallsiteGraphPage, DashboardDetailPage, DashboardEditPage, DashboardIndexPage,
+    EventExplorePage, MetricExplorePage, SchemaDetailPage, SchemaIndexPage, SpectraHomePage,
 };
 #[cfg(feature = "ssr")]
 pub use server::ensure_table_query_permissions;
@@ -358,6 +366,7 @@ pub fn SpectraRoutes() -> impl leptos_router::MatchNestedRoutes + Clone {
             <Route path=path!("") view={Lazy::<SpectraHomeRoute>::new()} />
             <Route path=path!("dashboards") view={Lazy::<DashboardIndexRoute>::new()} />
             <Route path=path!("dashboards/:id") view={Lazy::<DashboardDetailRoute>::new()} />
+            <Route path=path!("dashboards/:id/edit") view={Lazy::<DashboardEditRoute>::new()} />
             <Route path=path!("schema") view={Lazy::<SchemaIndexRoute>::new()} />
             <Route path=path!("graph") view={Lazy::<CallsiteGraphRoute>::new()} />
             <Route path=path!("schema/:name") view={Lazy::<SchemaDetailRoute>::new()} />

@@ -4,8 +4,10 @@ export type SeedAuthKind =
   | "anonymous"
   | "admin"
   | "admin_noperms"
+  | "admin_partial"
   | "outsider"
-  | "unverified";
+  | "unverified"
+  | "teammate";
 
 export type SeedFixtures = {
   event_table: string;
@@ -15,6 +17,11 @@ export type SeedFixtures = {
   seeded_event_count: number;
   seed_message: string;
   seed_metric_value: number;
+  checkout_dashboard_id: string;
+  /** Set when the seed asked for `freshDashboard`. */
+  fresh_dashboard_id: string | null;
+  /** Admin-owned, shared with teammate: one panel teammate can't read, one it can. */
+  shared_story_dashboard_id: string;
 };
 
 export type SeedResponse = {
@@ -96,6 +103,12 @@ const SPECTRA_HELP_STEPS_SEEN = [
     route: "/spectra/graph",
     feature_highlight: "spectra-callsite-window",
     spotlight: "spectra-callsite-window",
+    replay: false,
+  },
+  {
+    route: "/spectra/graph",
+    feature_highlight: "spectra-callsite-show",
+    spotlight: "spectra-callsite-show",
     replay: false,
   },
   {
@@ -200,12 +213,59 @@ const SPECTRA_HELP_STEPS_SEEN = [
     spotlight: "spectra-nav",
     replay: false,
   },
+  {
+    route: "/spectra/dashboards",
+    feature_highlight: "spectra-dashboards-tabs",
+    spotlight: "spectra-dashboards-tabs",
+    replay: false,
+  },
+  {
+    route: "/spectra/dashboards",
+    feature_highlight: "spectra-dashboards-new",
+    spotlight: "spectra-dashboards-new",
+    replay: false,
+  },
+  {
+    route: "/spectra/dashboards",
+    feature_highlight: "spectra-dashboards-nav",
+    spotlight: "spectra-nav",
+    replay: false,
+  },
+  {
+    route: "/spectra/dashboards/:id",
+    feature_highlight: "spectra-dashboard-toolbar",
+    spotlight: "spectra-dashboard-toolbar",
+    replay: false,
+  },
+  {
+    route: "/spectra/dashboards/:id",
+    feature_highlight: "spectra-dashboard-panels",
+    spotlight: "spectra-dashboard-panels",
+    replay: false,
+  },
+  {
+    route: "/spectra/dashboards/:id/edit",
+    feature_highlight: "spectra-dashboard-grid",
+    spotlight: "spectra-dashboard-grid",
+    replay: false,
+  },
+  {
+    route: "/spectra/dashboards/:id/edit",
+    feature_highlight: "spectra-dashboard-add-panel",
+    spotlight: "spectra-dashboard-add-panel",
+    replay: false,
+  },
 ] as const;
 
 export async function seedAuth(
   page: Page,
   auth: SeedAuthKind,
-  opts?: { skipData?: boolean; help_tour?: boolean; bulkEvents?: number },
+  opts?: {
+    skipData?: boolean;
+    help_tour?: boolean;
+    bulkEvents?: number;
+    freshDashboard?: boolean;
+  },
 ) {
   const helpTour = opts?.help_tour ?? false;
   await page.addInitScript(
@@ -227,7 +287,12 @@ export async function seedAuth(
   );
 
   const res = await page.request.post("/api/test/seed-data", {
-    data: { auth, skip_data: opts?.skipData ?? false, bulk_events: opts?.bulkEvents ?? 0 },
+    data: {
+      auth,
+      skip_data: opts?.skipData ?? false,
+      bulk_events: opts?.bulkEvents ?? 0,
+      fresh_dashboard: opts?.freshDashboard ?? false,
+    },
   });
   expect(res.ok()).toBeTruthy();
   return res.json() as Promise<SeedResponse>;

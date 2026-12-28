@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 leptos.workspace = true
+log.workspace = true
 leptos_meta.workspace = true
 leptos_router.workspace = true
 leptos_config.workspace = true
@@ -25,6 +26,9 @@ leptos_axum = { workspace = true, optional = true }
 
 icondata.workspace = true
 icondata_core.workspace = true
+# The dashboard edit page's leave-with-unsaved-changes guard.
+wasm-bindgen.workspace = true
+web-sys = { workspace = true, features = ["BeforeUnloadEvent", "Clipboard", "History", "Location", "MouseEvent", "Navigator", "NodeList", "PopStateEvent"] }
 
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
@@ -42,6 +46,7 @@ inventory = { workspace = true, optional = true }
 orbital-datatable = { workspace = true, default-features = false }
 orbital-charts = { workspace = true, default-features = false }
 orbital-paging = { workspace = true }
+orbital-graph = { workspace = true, default-features = false }
 turf.workspace = true
 
 spectra-core = { workspace = true }
@@ -61,6 +66,7 @@ hydrate = [
     "lepton-shell/hydrate",
     "orbital-datatable/hydrate",
     "orbital-charts/hydrate",
+    "orbital-graph/hydrate",
     "dep:uf-product",
     "uf-product/hydrate",
     "uf-help/hydrate",
@@ -76,13 +82,23 @@ ssr = [
     "lepton-shell/ssr",
     "orbital-datatable/ssr",
     "orbital-charts/ssr",
+    "orbital-graph/ssr",
     "dep:higgs",
     "higgs/ssr",
     "dep:gauge",
     "gauge/ssr",
     "dep:valence",
+    "spectra-backend/ssr",
     "dep:uf-product",
     "uf-product/ssr",
     "uf-help/ssr",
     "dep:inventory",
 ]
+
+[dev-dependencies]
+lepton-identity = { workspace = true }
+tokio = { workspace = true, features = ["sync"] }
+
+[[test]]
+name = "dashboard_store"
+required-features = ["ssr"]
