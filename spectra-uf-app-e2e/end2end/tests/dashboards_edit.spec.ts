@@ -296,6 +296,36 @@ test.describe("pw-spectra-dashboards-edit", () => {
     await expect(page.getByTestId("spectra-edit-unsaved")).toBeVisible();
   });
 
+  test("pw-spectra-dashboards-edit-panel-to-section-happy", async ({ page }) => {
+    const { id } = await freshCopy(page);
+    await openEdit(page, id);
+    const from = page.locator("[data-section-grid]").filter({ has: cell(page, "events") });
+    const fromId = await from.getAttribute("data-section-grid");
+    await page.getByTestId("spectra-edit-add-section").getByRole("button").click();
+    const target = page.locator("[data-section-grid]").last();
+    const targetId = await target.getAttribute("data-section-grid");
+    expect(targetId).not.toEqual(fromId);
+    await target.scrollIntoViewIfNeeded();
+
+    const grip = (await handle(page, "events").boundingBox())!;
+    const box = (await target.boundingBox())!;
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 10, box.y + 10, { steps: 8 });
+    await expect(target).toHaveAttribute("data-drop-target", "true");
+    await page.mouse.up();
+
+    const moved = page.locator(`[data-section-grid="${targetId}"]`).getByTestId("spectra-edit-panel-events");
+    await expect(moved).toBeVisible();
+    await expect(moved).toHaveAttribute("data-row", "0");
+    await expect(moved).toHaveAttribute("data-col", "0");
+    await expect(
+      page.locator(`[data-section-grid="${fromId}"]`).getByTestId("spectra-edit-panel-events"),
+    ).toHaveCount(0);
+    await expect(page.locator("[data-drop-target]")).toHaveCount(0);
+    await expect(page.getByTestId("spectra-edit-unsaved")).toBeVisible();
+  });
+
   test("pw-spectra-dashboards-edit-text-and-variables-happy", async ({ page }) => {
     const { id, version } = await freshCopy(page);
     await openEdit(page, id);

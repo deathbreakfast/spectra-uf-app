@@ -3,7 +3,9 @@
 //! focused handle the arrow keys move the panel and Shift with an arrow key resizes it.
 //!
 //! A section drags by its handle too: release it over another section to move it there.
-//! Moving a panel into another section is not built yet.
+//! Drag a panel by its handle over another section's grid to move it into that section at
+//! the cell under the pointer; release it over a section's header to add it below that
+//! section's panels.
 //!
 //! Below `Md` there is no drag or resize: [`PhoneSectionList`] shows each panel as a List row
 //! with Move up, Move down, Edit and Remove.
@@ -224,6 +226,108 @@ fn drop_index(section_id: &str, y: f64) -> usize {
         .count()
 }
 
+/// Move panel `panel_id` out of its section into section `to`. With `cell` (column, row) its
+/// top-left goes there; without, it keeps its column below the target's panels. Panels it
+/// lands on are pushed down. Returns `false` when nothing moves: unknown panel or section,
+/// or `to` is the section it is already in.
+pub(super) fn move_panel_to_section(
+    sections: &mut [Section],
+    panel_id: &str,
+    to: &str,
+    cell: Option<(u8, u16)>,
+) -> bool {
+    let Some(from) = sections
+        .iter()
+        .position(|s| s.panels.iter().any(|p| p.id == panel_id))
+    else {
+        return false;
+    };
+    let Some(to) = sections.iter().position(|s| s.id == to) else {
+        return false;
+    };
+    if from == to {
+        return false;
+    }
+    let Some(at) = sections[from].panels.iter().position(|p| p.id == panel_id) else {
+        return false;
+    };
+    let panel = sections[from].panels.remove(at);
+    let (col, row) =
+        cell.unwrap_or_else(|| (panel.layout.col, next_free_row(&sections[to].panels)));
+    let target = Layout {
+        col,
+        row,
+        ..panel.layout
+    };
+    let target_panels = &mut sections[to].panels;
+    target_panels.push(panel);
+    place(target_panels, panel_id, target)
+}
+
+/// The section a dragged panel from `own` would land in at pointer (`x`, `y`): another
+/// section's grid with the cell under the pointer, or another section's header with no cell.
+fn drop_section(own: &str, x: f64, y: f64) -> Option<(String, Option<(u8, u16)>)> {
+    let inside = |el: &web_sys::Element| {
+        let r = el.get_bounding_client_rect();
+        (x >= r.left() && x <= r.right() && y >= r.top() && y <= r.bottom()).then_some(r)
+    };
+    let others = |selector: &str, attr: &'static str| {
+        document().query_selector_all(selector).map_or_else(
+            |_| Vec::new(),
+            |nodes| {
+                (0..nodes.length())
+                    .filter_map(|i| nodes.item(i))
+                    .filter_map(|n| n.dyn_into::<web_sys::Element>().ok())
+                    .filter_map(|el| el.get_attribute(attr).map(|id| (id, el)))
+                    .filter(|(id, _)| id != own)
+                    .collect::<Vec<_>>()
+            },
+        )
+    };
+    for (id, el) in others("[data-section-grid]", "data-section-grid") {
+        if let Some(r) = inside(&el) {
+            let col_px = (r.width() + GAP_PX) / f64::from(DASHBOARD_GRID_COLUMNS);
+            let col = ((x - r.left()) / col_px)
+                .floor()
+                .clamp(0.0, f64::from(DASHBOARD_GRID_COLUMNS - 1));
+            let row = ((y - r.top()) / (ROW_PX + GAP_PX)).floor().max(0.0);
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "col is clamped to 0..12 and row is a non-negative cell count"
+            )]
+            let cell = (col as u8, row as u16);
+            return Some((id, Some(cell)));
+        }
+    }
+    others("[data-section-id]", "data-section-id")
+        .into_iter()
+        .find(|(_, el)| inside(el).is_some())
+        .map(|(id, _)| (id, None))
+}
+
+/// Outline the grid of section `section` as the drop target and clear every other grid.
+fn mark_drop_target(section: Option<&str>) {
+    let Ok(grids) = document().query_selector_all("[data-section-grid]") else {
+        return;
+    };
+    for el in (0..grids.length())
+        .filter_map(|i| grids.item(i))
+        .filter_map(|n| n.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        let on = section.is_some() && el.get_attribute("data-section-grid").as_deref() == section;
+        if on {
+            _ = el.set_attribute("data-drop-target", "true");
+            _ = el
+                .style()
+                .set_property("outline", "2px dashed var(--orb-color-brand-stroke)");
+        } else {
+            _ = el.remove_attribute("data-drop-target");
+            _ = el.style().remove_property("outline");
+        }
+    }
+}
+
 /// Swallow the click that follows a drag release, so it doesn't open the handle's menu.
 fn swallow_next_click() {
     let doc = document();
@@ -358,16 +462,45 @@ pub(super) fn EditGrid(
             })
         })
     };
+    // A move (never a resize) released over another section goes into that section.
+    let elsewhere = move |ev: &ev::PointerEvent| {
+        let moving = drag.with_untracked(|d| d.as_ref().is_some_and(|(_, d)| !d.resize));
+        if !moving {
+            return None;
+        }
+        drop_section(
+            &sid.get_value(),
+            f64::from(ev.client_x()),
+            f64::from(ev.client_y()),
+        )
+    };
     let on_move = window_event_listener(ev::pointermove, move |ev| {
-        if let Some(next) = target_of(&ev) {
-            if preview.get_untracked().as_ref() != Some(&next) {
-                preview.set(Some(next));
+        let Some((id, mut next)) = target_of(&ev) else {
+            return;
+        };
+        let away = elsewhere(&ev);
+        mark_drop_target(away.as_ref().map(|(s, _)| s.as_str()));
+        if away.is_some() {
+            // Over another section the panel waits in its own spot.
+            if let Some(start) = drag.with_untracked(|d| d.as_ref().map(|(_, d)| d.start)) {
+                next = start;
             }
+        }
+        let next = (id, next);
+        if preview.get_untracked().as_ref() != Some(&next) {
+            preview.set(Some(next));
         }
     });
     let on_up = window_event_listener(ev::pointerup, move |ev| {
         if let Some((id, target)) = target_of(&ev) {
-            commit(&id, target);
+            mark_drop_target(None);
+            if let Some((to, cell)) = elsewhere(&ev) {
+                draft.update(|d| {
+                    move_panel_to_section(&mut d.sections, &id, &to, cell);
+                });
+            } else {
+                commit(&id, target);
+            }
         }
         drag.set(None);
         preview.set(None);
@@ -409,6 +542,7 @@ pub(super) fn EditGrid(
         <div
             node_ref=grid_ref
             data-testid="spectra-edit-grid"
+            data-section-grid=sid.get_value()
             data-columns=DASHBOARD_GRID_COLUMNS.to_string()
             style=format!(
                 "display: grid; grid-template-columns: repeat({DASHBOARD_GRID_COLUMNS}, minmax(0, 1fr)); \
@@ -946,6 +1080,15 @@ mod tests {
         }
     }
 
+    fn section(id: &str, panels: Vec<Panel>) -> Section {
+        Section {
+            id: id.into(),
+            title: id.into(),
+            collapsed: false,
+            panels,
+        }
+    }
+
     fn layout_of(panels: &[Panel], id: &str) -> Layout {
         panels.iter().find(|p| p.id == id).unwrap().layout
     }
@@ -1077,6 +1220,52 @@ mod tests {
         assert!(!move_section_to(&mut sections, "zz", 0));
         assert!(move_section_to(&mut sections, "a", 99));
         assert_eq!(order(&sections), ["b", "c", "a"]);
+    }
+
+    #[test]
+    fn a_panel_moves_into_another_section_at_a_cell() {
+        let mut sections = vec![
+            section("one", vec![panel("a", at(0, 0, 6, 2))]),
+            section("two", vec![panel("b", at(0, 0, 12, 2))]),
+        ];
+        assert!(move_panel_to_section(
+            &mut sections,
+            "a",
+            "two",
+            Some((3, 0))
+        ));
+        assert_eq!(sections[0].panels.len(), 0);
+        assert_eq!(layout_of(&sections[1].panels, "a"), at(0, 3, 6, 2));
+        assert_eq!(layout_of(&sections[1].panels, "b"), at(2, 0, 12, 2));
+    }
+
+    #[test]
+    fn a_panel_without_a_cell_goes_below_the_target_panels() {
+        let mut sections = vec![
+            section("one", vec![panel("a", at(0, 4, 6, 2))]),
+            section("two", vec![panel("b", at(0, 0, 12, 3))]),
+        ];
+        assert!(move_panel_to_section(&mut sections, "a", "two", None));
+        assert_eq!(layout_of(&sections[1].panels, "a"), at(3, 4, 6, 2));
+        assert_eq!(layout_of(&sections[1].panels, "b"), at(0, 0, 12, 3));
+    }
+
+    #[test]
+    fn moving_a_panel_to_its_own_or_an_unknown_section_changes_nothing() {
+        let mut sections = vec![
+            section("one", vec![panel("a", at(0, 0, 6, 2))]),
+            section("two", Vec::new()),
+        ];
+        assert!(!move_panel_to_section(
+            &mut sections,
+            "a",
+            "one",
+            Some((0, 0))
+        ));
+        assert!(!move_panel_to_section(&mut sections, "a", "zz", None));
+        assert!(!move_panel_to_section(&mut sections, "zz", "two", None));
+        assert_eq!(layout_of(&sections[0].panels, "a"), at(0, 0, 6, 2));
+        assert_eq!(sections[1].panels.len(), 0);
     }
 
     #[test]
