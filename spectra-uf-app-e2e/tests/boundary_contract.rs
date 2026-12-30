@@ -92,6 +92,7 @@ async fn ops_seeded_event_and_metric_queries_happy() {
             end: now,
             step_secs: Some(60),
             label_matchers: vec![],
+            aggregation: None,
         },
     )
     .await

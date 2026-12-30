@@ -5,9 +5,9 @@
 
 use spectra_core::{
     aggregate_request_to_filter, event_query_to_filter, metrics_query_to_range,
-    points_to_metrics_result, rows_to_event_result, EventAggregateRequest, EventAggregateResult,
-    EventAggregationSpec, EventExploreView, EventMeasure, EventQuery, EventQueryResult,
-    MetricsQuery, MetricsQueryResult, SpectraRouter,
+    points_to_metrics_result_for, rows_to_event_result, EventAggregateRequest,
+    EventAggregateResult, EventAggregationSpec, EventExploreView, EventMeasure, EventQuery,
+    EventQueryResult, MetricsQuery, MetricsQueryResult, SpectraRouter,
 };
 
 /// Runs a metric explore query through the router.
@@ -21,7 +21,7 @@ pub async fn execute_metrics_query(
 ) -> Result<MetricsQueryResult, spectra_core::Error> {
     let range = metrics_query_to_range(query);
     let points = router.query_metrics(range).await?;
-    Ok(points_to_metrics_result(points))
+    Ok(points_to_metrics_result_for(points, query))
 }
 
 /// Runs one page of an event log query through the router.

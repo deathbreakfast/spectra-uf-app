@@ -545,6 +545,21 @@ test.describe("pw-spectra-dashboards-edit", () => {
     ).toContainText("Restart the queue, then the worker.");
   });
 
+  test("pw-spectra-dashboards-edit-text-editor-grows-with-content-happy", async ({ page }) => {
+    const { id } = await freshCopy(page);
+    await openEdit(page, id);
+
+    await page.getByTestId("spectra-edit-add-text").getByRole("button").click();
+    const text = page.getByTestId("spectra-edit-text-dialog");
+    const markdown = text.getByTestId("spectra-edit-text-markdown").locator("textarea");
+    await markdown.fill("One line");
+    const short = (await markdown.boundingBox())?.height ?? 0;
+    await markdown.fill(Array.from({ length: 30 }, (_, i) => `Line ${i + 1}`).join("\n"));
+    await expect
+      .poll(async () => (await markdown.boundingBox())?.height ?? 0)
+      .toBeGreaterThan(short + 100);
+  });
+
   test("pw-spectra-dashboards-edit-copy-query-link-round-trip-happy", async ({ page }) => {
     const { id } = await freshCopy(page);
     const overTime = page.getByTestId("spectra-dashboard-panel-over-time");

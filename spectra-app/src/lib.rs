@@ -178,6 +178,7 @@
 //!     end: Utc::now(),
 //!     step_secs: Some(60),
 //!     label_matchers: vec![],
+//!     aggregation: None,
 //! };
 //! let result = query_metrics(query).await?;
 //! assert_eq!(result.series.len(), 0);

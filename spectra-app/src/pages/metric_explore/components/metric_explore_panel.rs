@@ -43,6 +43,7 @@ pub fn MetricExplorePanel(
                 end,
                 step_secs: Some(step),
                 label_matchers: Vec::new(),
+                aggregation: None,
             })
             .await
         },

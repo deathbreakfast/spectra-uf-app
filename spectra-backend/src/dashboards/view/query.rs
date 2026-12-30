@@ -8,7 +8,7 @@ use serde_json::Value;
 use spectra_core::{
     EventAggregateRequest, EventAggregationSpec, EventExploreView, EventMeasure, EventQuery,
     GridFilterItem, GridFilterModel, GridFilterOperator, GridLogicOperator, GridPaginationModel,
-    GridSortDirection, GridSortItem, LabelMatcher, MetricsQuery, SchemaRegistry,
+    GridSortDirection, GridSortItem, LabelMatcher, MetricAggregation, MetricsQuery, SchemaRegistry,
 };
 
 use crate::dashboards::model::{
@@ -385,6 +385,10 @@ pub fn metrics_query(
                 value: f.value.clone(),
             })
             .collect(),
+        aggregation: panel
+            .measure
+            .as_deref()
+            .and_then(MetricAggregation::from_key),
     }
 }
 
@@ -695,6 +699,20 @@ mod tests {
         let q = metrics_query(&p, "m", Window::Relative { secs: 3_600 }, now(), &filters);
         assert_eq!(q.label_matchers.len(), 1);
         assert_eq!(q.step_secs, Some(60));
+    }
+
+    #[test]
+    fn metrics_query_carries_the_panel_aggregation() {
+        let mut p = panel(
+            PanelSource::Metric { metric: "m".into() },
+            ChartKind::TimeSeries,
+        );
+        let q = |p: &Panel| metrics_query(p, "m", Window::Relative { secs: 3_600 }, now(), &[]);
+        assert_eq!(q(&p).aggregation, None);
+        p.measure = Some("max".into());
+        assert_eq!(q(&p).aggregation, Some(MetricAggregation::Max));
+        p.measure = Some("count".into());
+        assert_eq!(q(&p).aggregation, None);
     }
 
     #[test]

@@ -13,7 +13,7 @@ use spectra_backend::{
 };
 use spectra_core::{
     EventQuery, EventStorageBackend, GridFilterItem, GridFilterModel, GridFilterOperator,
-    GridPaginationModel, MetricsQuery, MetricsStorageBackend, SpectraRouter,
+    GridPaginationModel, MetricAggregation, MetricsQuery, MetricsStorageBackend, SpectraRouter,
 };
 
 const SEED_TABLE: &str = "integ.events";
@@ -133,6 +133,7 @@ async fn execute_metrics_query_empty_happy_path() {
             end: Utc::now(),
             step_secs: Some(60),
             label_matchers: vec![],
+            aggregation: None,
         },
     )
     .await
@@ -151,6 +152,7 @@ async fn execute_metrics_query_seeded_point_happy_path() {
             end: Utc::now(),
             step_secs: Some(60),
             label_matchers: vec![],
+            aggregation: None,
         },
     )
     .await
@@ -364,4 +366,52 @@ fn dashboard_catalog_summary_counts_happy_path() {
             .unwrap_or(0)
     );
     assert!(summary.recent_schemas.len() <= DEFAULT_RECENT_SCHEMA_LIMIT);
+}
+
+#[tokio::test]
+async fn execute_metrics_query_applies_the_chosen_aggregation() {
+    let metrics: Arc<MemMetricsBackend> = Arc::new(MemMetricsBackend::new());
+    let events: Arc<MemEventsBackend> = Arc::new(MemEventsBackend::new());
+    // Two samples inside one past hour bucket.
+    let bucket = (Utc::now().timestamp() / 3_600 - 2) * 3_600;
+    let at = |secs: i64| chrono::DateTime::from_timestamp(bucket + secs, 0).expect("timestamp");
+    for (secs, value) in [(60, 10.0), (120, 30.0)] {
+        metrics
+            .record_gauge("integ.agg", &json!({"host": "integ"}), value, at(secs))
+            .await
+            .expect("record metric");
+    }
+    let router = Spectra::builder()
+        .metrics_backend(Arc::clone(&metrics) as Arc<dyn MetricsStorageBackend>)
+        .events_backend(Arc::clone(&events) as Arc<dyn EventStorageBackend>)
+        .embedded()
+        .build()
+        .expect("mem spectra")
+        .router();
+    let run = |aggregation| {
+        let router = Arc::clone(&router);
+        async move {
+            let result = execute_metrics_query(
+                &router,
+                &MetricsQuery {
+                    metric: "integ.agg".into(),
+                    start: at(0),
+                    end: at(3_599),
+                    step_secs: Some(3_600),
+                    label_matchers: vec![],
+                    aggregation: Some(aggregation),
+                },
+            )
+            .await
+            .expect("query");
+            result.series[0]
+                .points
+                .iter()
+                .map(|p| p.value)
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(run(MetricAggregation::Sum).await, vec![40.0]);
+    assert_eq!(run(MetricAggregation::Max).await, vec![30.0]);
+    assert_eq!(run(MetricAggregation::Avg).await, vec![20.0]);
 }
