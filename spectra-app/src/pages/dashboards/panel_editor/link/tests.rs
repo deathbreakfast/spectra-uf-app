@@ -203,3 +203,18 @@ fn window_and_bucket_wording() {
     assert_eq!(bucket_width("15m"), Some(900));
     assert_eq!(bucket_token(90), "90s");
 }
+
+#[test]
+fn any_filter_logic_is_named_when_the_panel_needs_all() {
+    let got = import(
+        "/spectra/schema/checkout_event/explore?f=status:eq:failed&f=region:eq:eu-west&fl=or",
+    );
+    assert_eq!(got.panel.filters.len(), 2);
+    assert!(got.any_filter_became_all);
+
+    let single = import("/spectra/schema/checkout_event/explore?f=status:eq:failed&fl=or");
+    assert!(!single.any_filter_became_all);
+    let all =
+        import("/spectra/schema/checkout_event/explore?f=status:eq:failed&f=region:eq:eu-west");
+    assert!(!all.any_filter_became_all);
+}

@@ -1,11 +1,11 @@
 //! Map query-link filters onto the event grid's `DataTable` filter and back.
 
 use orbital_datatable::{DataTableFilter, DataValue, FilterLogic, FilterOperator, FilterRule};
-use spectra_backend::{FilterOp, LinkFilter};
+use spectra_backend::{FilterOp, LinkFilter, LinkFilterLogic};
 
-/// Grid filter for a link's filters (all must match).
+/// Grid filter for a link's filters, combined by `logic`.
 #[must_use]
-pub fn link_filters_to_table(filters: &[LinkFilter]) -> DataTableFilter {
+pub fn link_filters_to_table(filters: &[LinkFilter], logic: LinkFilterLogic) -> DataTableFilter {
     DataTableFilter {
         items: filters
             .iter()
@@ -27,7 +27,19 @@ pub fn link_filters_to_table(filters: &[LinkFilter]) -> DataTableFilter {
                 value: DataValue::Text(f.value.clone()),
             })
             .collect(),
-        logic: FilterLogic::And,
+        logic: match logic {
+            LinkFilterLogic::And => FilterLogic::And,
+            LinkFilterLogic::Or => FilterLogic::Or,
+        },
+    }
+}
+
+/// How a grid filter's rules combine, as a link says it.
+#[must_use]
+pub const fn table_logic_to_link(filter: &DataTableFilter) -> LinkFilterLogic {
+    match filter.logic {
+        FilterLogic::And => LinkFilterLogic::And,
+        FilterLogic::Or => LinkFilterLogic::Or,
     }
 }
 
@@ -99,9 +111,22 @@ mod tests {
                 _ => filter("status", op, "failed:x"),
             })
             .collect();
-        let grid = link_filters_to_table(&filters);
+        let grid = link_filters_to_table(&filters, LinkFilterLogic::And);
         assert!(matches!(grid.logic, FilterLogic::And));
         assert_eq!(table_filter_to_link(&grid), filters);
+        assert_eq!(table_logic_to_link(&grid), LinkFilterLogic::And);
+    }
+
+    #[test]
+    fn or_logic_round_trips_through_grid_happy_path() {
+        let filters = vec![
+            filter("status", FilterOp::Eq, "failed"),
+            filter("status", FilterOp::Eq, "timeout"),
+        ];
+        let grid = link_filters_to_table(&filters, LinkFilterLogic::Or);
+        assert!(matches!(grid.logic, FilterLogic::Or));
+        assert_eq!(table_filter_to_link(&grid), filters);
+        assert_eq!(table_logic_to_link(&grid), LinkFilterLogic::Or);
     }
 
     #[test]

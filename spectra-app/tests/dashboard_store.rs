@@ -521,3 +521,85 @@ async fn user_deletion_clears_their_favourites_and_owned_dashboards() {
         "the deleted user's name is cleared"
     );
 }
+
+#[tokio::test]
+async fn shared_lists_only_other_peoples_dashboards() {
+    let _serial = SERIAL.lock().await;
+    let system = setup().await;
+    let alice = as_user(&system, ALICE);
+    let bob = as_user(&system, BOB);
+
+    let own = store::create(&alice, "Alice board", "", None)
+        .await
+        .expect("alice creates");
+    let from_bob = store::create(&bob, "Bob board", "Refund latency", None)
+        .await
+        .expect("bob creates");
+    sharing::share(&bob, &from_bob.id, &[], &[Principal::User(ALICE.into())])
+        .await
+        .expect("share");
+
+    let ids = |list: Vec<spectra_backend::dashboards::DashboardSummary>| {
+        list.into_iter().map(|s| s.id).collect::<Vec<_>>()
+    };
+    let shared = store::list(&alice, DashboardScope::Shared, None)
+        .await
+        .expect("shared");
+    assert_eq!(ids(shared), vec![from_bob.id.clone()]);
+    let mine = store::list(&alice, DashboardScope::Mine, None)
+        .await
+        .expect("mine");
+    assert_eq!(ids(mine), vec![own.id.clone()]);
+
+    let by_title = store::list(&alice, DashboardScope::Shared, Some("bOb"))
+        .await
+        .expect("title search");
+    assert_eq!(ids(by_title), vec![from_bob.id.clone()]);
+    let by_description = store::list(&alice, DashboardScope::Shared, Some("REFUND"))
+        .await
+        .expect("description search");
+    assert_eq!(ids(by_description), vec![from_bob.id.clone()]);
+    let own_title = store::list(&alice, DashboardScope::Shared, Some("alice"))
+        .await
+        .expect("own title");
+    assert_eq!(
+        own_title,
+        Vec::new(),
+        "Shared never lists your own dashboards"
+    );
+}
+
+#[tokio::test]
+async fn two_saves_from_one_version_one_wins_one_conflicts() {
+    let _serial = SERIAL.lock().await;
+    let system = setup().await;
+    let alice = as_user(&system, ALICE);
+
+    let created = store::create(&alice, "Race", "", None)
+        .await
+        .expect("create");
+    let mut first = created.clone();
+    first.title = "First".into();
+    let mut second = created.clone();
+    second.title = "Second".into();
+
+    let (a, b) = tokio::join!(
+        store::save(&alice, &first, 1, None, None),
+        store::save(&alice, &second, 1, None, None),
+    );
+    let (won, lost) = match (a, b) {
+        (Ok(won), Err(lost)) | (Err(lost), Ok(won)) => (won, lost),
+        other => panic!("expected one save and one conflict, got {other:?}"),
+    };
+    assert_eq!(won.version, 2);
+    assert_eq!(lost, DashboardError::Conflict { current: 2 });
+    let stored = store::get(&alice, &created.id, None).await.expect("get");
+    assert_eq!(stored.title, won.title);
+    let versions = store::list_versions(&alice, &created.id)
+        .await
+        .expect("versions");
+    assert_eq!(
+        versions.iter().map(|v| v.number).collect::<Vec<_>>(),
+        vec![2, 1]
+    );
+}

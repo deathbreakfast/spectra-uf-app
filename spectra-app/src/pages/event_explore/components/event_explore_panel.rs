@@ -4,7 +4,7 @@ use orbital::primitives::{MessageBar, MessageBarIntent};
 use orbital_datatable::DataTableFilter;
 use serde::{Deserialize, Serialize};
 use spectra_backend::query_url::resolve;
-use spectra_backend::{LinkFilter, QueryLink, QueryView};
+use spectra_backend::{QueryLink, QueryView};
 use spectra_core::{
     EventAggregateRequest, EventAggregateResult, EventAggregationSpec, EventExploreView,
     EventQueryResult,
@@ -21,7 +21,7 @@ use crate::server::{
 };
 
 use super::event_toolbar::EventToolbar;
-use super::link_filters::{link_filters_to_table, table_filter_to_link};
+use super::link_filters::{link_filters_to_table, table_filter_to_link, table_logic_to_link};
 use super::link_query::{aggregation_for, explore_view};
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -36,8 +36,8 @@ enum ExploreData {
     Aggregate(EventAggregateResult),
 }
 
-fn seed_filter(filters: &[LinkFilter]) -> Option<DataTableFilter> {
-    (!filters.is_empty()).then(|| link_filters_to_table(filters))
+fn seed_filter(q: &QueryLink) -> Option<DataTableFilter> {
+    (!q.filters.is_empty()).then(|| link_filters_to_table(&q.filters, q.filter_logic))
 }
 
 #[component]
@@ -56,11 +56,11 @@ pub fn EventExplorePanel(
     let applied_view = Memo::new(move |_| query.with(|q| explore_view(q.view)));
 
     // The grid's filter starts from the link and follows it when the URL changes from outside.
-    let table_filter = RwSignal::new(query.with_untracked(|q| seed_filter(&q.filters)));
+    let table_filter = RwSignal::new(query.with_untracked(seed_filter));
     Effect::new(move |prev: Option<u64>| {
         let rev = link.seed_rev.get();
         if prev.is_some() {
-            table_filter.set(query.with_untracked(|q| seed_filter(&q.filters)));
+            table_filter.set(query.with_untracked(seed_filter));
         }
         rev
     });
@@ -105,9 +105,16 @@ pub fn EventExplorePanel(
             } else {
                 q.filters
             };
-            (table.get(), q.window, view, agg_key, filters)
+            (
+                table.get(),
+                q.window,
+                view,
+                agg_key,
+                filters,
+                q.filter_logic,
+            )
         },
-        |(table, window, view, agg_key, filters)| async move {
+        |(table, window, view, agg_key, filters, logic)| async move {
             let agg: EventAggregationSpec = serde_json::from_str(&agg_key)
                 .unwrap_or_else(|_| aggregation_for(&QueryLink::event(table.clone()), view));
             let (start, end) = window.bounds(Utc::now());
@@ -127,7 +134,7 @@ pub fn EventExplorePanel(
                     })
                 }
                 other => {
-                    let filter = data_table_filter_to_grid(&link_filters_to_table(&filters));
+                    let filter = data_table_filter_to_grid(&link_filters_to_table(&filters, logic));
                     let result = query_event_aggregate(EventAggregateRequest {
                         table: table.clone(),
                         start,
@@ -152,7 +159,11 @@ pub fn EventExplorePanel(
 
     let on_filter_change = Callback::new(move |f: DataTableFilter| {
         let filters = table_filter_to_link(&f);
-        link.update(|l| l.filters = filters);
+        let logic = table_logic_to_link(&f);
+        link.update(|l| {
+            l.filters = filters;
+            l.filter_logic = logic;
+        });
     });
 
     // The query as opened (or as last changed from outside). Fields picked in the controls

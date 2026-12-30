@@ -258,3 +258,41 @@ fn window_bounds_measure_back_from_now_happy_path() {
     };
     assert_eq!(range.bounds(now), (ts(1), ts(2)));
 }
+
+#[test]
+fn or_filter_logic_round_trips_happy_path() {
+    let mut link = QueryLink::event("checkout_event");
+    for value in ["failed", "timeout"] {
+        link.filters.push(LinkFilter {
+            field: "status".into(),
+            op: FilterOp::Eq,
+            value: value.into(),
+        });
+    }
+    link.filter_logic = LinkFilterLogic::Or;
+    let encoded = link.encode();
+    assert!(encoded.ends_with("&f=status:eq:timeout&fl=or"), "{encoded}");
+    round_trip(&link);
+
+    link.filter_logic = LinkFilterLogic::And;
+    assert!(!link.encode().contains("fl="));
+    round_trip(&link);
+    let decoded = decode("/spectra/schema/checkout_event/explore?f=status:eq:failed&fl=and")
+        .unwrap()
+        .link;
+    assert_eq!(decoded.filter_logic, LinkFilterLogic::And);
+}
+
+#[test]
+fn bad_or_repeated_filter_logic_is_refused_sad_path() {
+    let err =
+        decode("/spectra/schema/checkout_event/explore?f=status:eq:failed&fl=xor").unwrap_err();
+    assert!(
+        matches!(err, QueryLinkError::InvalidValue { ref key, .. } if key == "fl"),
+        "{err:?}"
+    );
+    assert_eq!(
+        decode("/spectra/schema/checkout_event/explore?fl=or&fl=or").unwrap_err(),
+        QueryLinkError::DuplicateKey("fl".into())
+    );
+}

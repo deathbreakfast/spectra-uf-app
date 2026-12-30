@@ -15,7 +15,8 @@ use spectra_backend::query_url::decode;
 
 use super::super::panel::failure_reason;
 use super::link::{
-    dropped_filter_message, filled_in_summary, link_error, panel_from_link, window_text, LinkImport,
+    dropped_filter_message, filled_in_summary, link_error, panel_from_link, window_text,
+    LinkImport, ANY_FILTER_BECAME_ALL,
 };
 use crate::server::{panel_source_access, PanelSourceDetail, PanelSources};
 
@@ -65,6 +66,9 @@ fn checked_state(
             let import = import(fields);
             let mut gaps: Vec<String> = import.unknown.iter().map(|u| u.message(&source)).collect();
             gaps.extend(import.dropped_filters.iter().map(dropped_filter_message));
+            if import.any_filter_became_all {
+                gaps.push(ANY_FILTER_BECAME_ALL.to_string());
+            }
             let state = LinkState::Filled {
                 summary: filled_in_summary(&import.panel),
                 gaps,

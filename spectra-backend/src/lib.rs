@@ -164,8 +164,8 @@ pub use query_live::{
     count_matching_events, execute_event_aggregate, execute_event_query, execute_metrics_query,
 };
 pub use query_url::{
-    Decoded, FilterOp, LinkFilter, QueryBucket, QueryLink, QueryLinkError, QueryMeasure, QuerySort,
-    QuerySource, QueryView, QueryWindow, WindowPreset,
+    Decoded, FilterOp, LinkFilter, LinkFilterLogic, QueryBucket, QueryLink, QueryLinkError,
+    QueryMeasure, QuerySort, QuerySource, QueryView, QueryWindow, WindowPreset,
 };
 
 use spectra_core::{
