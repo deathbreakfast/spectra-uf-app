@@ -5,6 +5,8 @@
 //! a panel runs that query as the viewer, so a viewer without `spectra.query.{table}` gets a
 //! permission error for that one panel (see [`Panel::required_query_permission`]).
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -250,6 +252,10 @@ pub struct DashboardSummary {
     /// dashboards; empty for everyone else and for built-ins.
     #[serde(default)]
     pub shared_with: Vec<Principal>,
+    /// Display names for the owner and everyone in `shared_with`, by [`Principal::key`].
+    /// Someone missing here shows by id; see [`display_name`].
+    #[serde(default)]
+    pub names: BTreeMap<String, String>,
 }
 
 /// One saved version of a dashboard. Versions are kept for 180 days.
@@ -277,6 +283,36 @@ pub enum Principal {
     Group(String),
 }
 
+impl Principal {
+    /// `user:<id>` or `group:<id>`: the key [`DashboardSummary::names`] and
+    /// [`DashboardAccess::names`] use.
+    #[must_use]
+    pub fn key(&self) -> String {
+        match self {
+            Self::User(id) => format!("user:{id}"),
+            Self::Group(id) => format!("group:{id}"),
+        }
+    }
+
+    /// The bare user or group id.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        match self {
+            Self::User(id) | Self::Group(id) => id,
+        }
+    }
+}
+
+/// The name to show for `principal`: its entry in `names`, or its id when it has none.
+#[must_use]
+pub fn display_name(principal: &Principal, names: &BTreeMap<String, String>) -> String {
+    names
+        .get(&principal.key())
+        .filter(|name| !name.trim().is_empty())
+        .cloned()
+        .unwrap_or_else(|| principal.id().to_string())
+}
+
 /// Who can reach a dashboard, and what the caller may do with it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DashboardAccess {
@@ -293,6 +329,9 @@ pub struct DashboardAccess {
     pub can_delete: bool,
     /// Whether the caller can change who has access.
     pub can_share: bool,
+    /// Display names for the owner, editors and viewers, by [`Principal::key`].
+    #[serde(default)]
+    pub names: BTreeMap<String, String>,
 }
 
 /// Why a dashboard operation failed.
@@ -500,6 +539,7 @@ impl Dashboard {
             version: self.version,
             updated_at: self.updated_at,
             shared_with: Vec::new(),
+            names: BTreeMap::new(),
         }
     }
 }
@@ -507,6 +547,29 @@ impl Dashboard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_name_uses_the_name_or_falls_back_to_the_id() {
+        let names = BTreeMap::from([
+            ("user:u1".to_string(), "Ines Duarte (u1)".to_string()),
+            ("group:ops".to_string(), "Operations".to_string()),
+            ("user:blank".to_string(), "  ".to_string()),
+        ]);
+        let ines = Principal::User("u1".into());
+        assert_eq!(ines.key(), "user:u1");
+        assert_eq!(display_name(&ines, &names), "Ines Duarte (u1)");
+        assert_eq!(
+            display_name(&Principal::Group("ops".into()), &names),
+            "Operations"
+        );
+        // Same id, other kind: no name.
+        assert_eq!(display_name(&Principal::Group("u1".into()), &names), "u1");
+        assert_eq!(
+            display_name(&Principal::User("blank".into()), &names),
+            "blank"
+        );
+        assert_eq!(display_name(&Principal::User("u9".into()), &names), "u9");
+    }
 
     fn panel(id: &str, source: PanelSource) -> Panel {
         Panel {

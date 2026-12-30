@@ -8,7 +8,9 @@
 //! writes the editor and viewer lists to the dashboard row. Everyone who can open the
 //! dashboard reads that copy through Valence; the owner keeps reading Gauge itself.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+use futures::try_join;
 
 use gauge::resource_permissions::{owners_group_id, permission_record_id, ResourceAction};
 use gauge::types::PrincipalKind;
@@ -16,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use valence::Valence;
 
 use super::model::{DashboardAccess, DashboardError, Principal};
+use super::names::principal_names;
 use super::policies::{dashboard_permission_name, SPECTRA_DASHBOARD};
 use super::store::{caller, load_row, map_valence, record_bare_id};
 use crate::dashboard_presets::builtin_dashboard;
@@ -168,6 +171,7 @@ pub async fn access(v: &Valence, id: &str) -> Result<DashboardAccess, DashboardE
             can_edit: false,
             can_delete: false,
             can_share: false,
+            names: BTreeMap::new(),
         });
     }
     let me = caller(v)?;
@@ -182,17 +186,36 @@ pub async fn access(v: &Valence, id: &str) -> Result<DashboardAccess, DashboardE
                 .map_err(DashboardError::store)
         }
     };
-    let can_edit = can(ResourceAction::Edit).await?;
-    let can_delete = is_owner && can(ResourceAction::Delete).await?;
-    let (editors, viewers) = if is_owner {
-        let editors = granted(v, id, ResourceAction::Edit).await?;
-        let viewers = granted(v, id, ResourceAction::View).await?;
+    let (can_edit, can_delete, editors, viewers) = if is_owner {
+        // Boxed: four Gauge reads side by side make a large future.
+        let (can_edit, can_delete, editors, viewers) = Box::pin(async {
+            try_join!(
+                can(ResourceAction::Edit),
+                can(ResourceAction::Delete),
+                granted(v, id, ResourceAction::Edit),
+                granted(v, id, ResourceAction::View),
+            )
+        })
+        .await?;
         let viewers = viewers.difference(&editors).cloned().collect();
-        (editors.into_iter().collect(), viewers)
+        (can_edit, can_delete, editors.into_iter().collect(), viewers)
     } else {
         let copy = SharedAccess::from_row(row.shared_access());
-        (copy.editors, copy.viewers)
+        (
+            can(ResourceAction::Edit).await?,
+            false,
+            copy.editors,
+            copy.viewers,
+        )
     };
+    let owner_principal = Principal::User(owner.clone());
+    let names = principal_names(
+        v,
+        std::iter::once(&owner_principal)
+            .chain(&editors)
+            .chain(&viewers),
+    )
+    .await;
     Ok(DashboardAccess {
         owner: Some(owner),
         editors,
@@ -200,5 +223,6 @@ pub async fn access(v: &Valence, id: &str) -> Result<DashboardAccess, DashboardE
         can_edit,
         can_delete,
         can_share: is_owner,
+        names,
     })
 }

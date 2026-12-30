@@ -24,6 +24,7 @@ spectra-core = { workspace = true }
 # reach the featureless or hydrate (wasm) builds.
 anyhow = { workspace = true, optional = true }
 async-trait = { workspace = true, optional = true }
+futures = { workspace = true, optional = true }
 gauge = { workspace = true, optional = true }
 lepton-identity = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
@@ -37,6 +38,7 @@ default = []
 ssr = [
     "dep:anyhow",
     "dep:async-trait",
+    "dep:futures",
     "dep:gauge",
     "gauge/ssr",
     "dep:lepton-identity",

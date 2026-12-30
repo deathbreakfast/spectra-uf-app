@@ -143,6 +143,66 @@ test.describe("pw-spectra-dashboards", () => {
     );
   });
 
+  test("pw-spectra-dashboards-checkout-masking-happy", async ({ page }) => {
+    const seed = await seedAuth(page, "admin");
+    await openDashboard(page, seed.fixtures.checkout_dashboard_id);
+
+    const table = panel(page, "orders-table").getByTestId("spectra-dashboard-table-panel");
+    await expect(table).toContainText("paid", { timeout: 60_000 });
+    await expect(table.getByTestId("spectra-dashboard-masked-note")).toContainText(
+      "customer_email is personal data, so it's hidden here.",
+    );
+    await expect(table.getByTestId("spectra-dashboard-masked-badge").first()).toBeVisible();
+
+    const chart = panel(page, "orders-by-customer");
+    await expect(chart.getByTestId("spectra-event-bar-chart")).toBeVisible({ timeout: 60_000 });
+    await expect(chart.getByTestId("spectra-dashboard-panel-stand-ins")).toContainText(
+      "customer_email is personal data, so each value shows as a stand-in such as Customer 1.",
+    );
+    await chart.getByRole("button", { name: "Panel actions" }).click();
+    await page.getByRole("menuitem", { name: "View as table" }).click();
+    const values = chart.getByTestId("spectra-dashboard-panel-as-table");
+    for (const label of ["Customer 1", "Customer 2", "Customer 3"]) {
+      await expect(values).toContainText(label);
+    }
+    await expect(page.getByTestId("spectra-dashboard-page")).not.toContainText("@example.com");
+  });
+
+  test("pw-spectra-dashboards-variable-values-happy", async ({ page }) => {
+    const seed = await seedAuth(page, "admin");
+    await openDashboard(page, seed.fixtures.checkout_dashboard_id);
+
+    const select = page.getByTestId("spectra-dashboard-variable-region").locator("select");
+    // The orders table's regions in range, after All.
+    await expect(select.locator("option")).toHaveText(["All", "eu-west", "us-east"], {
+      timeout: 60_000,
+    });
+    await select.selectOption("eu-west");
+    await expect(page).toHaveURL(/var\.region=eu-west/);
+    await expect(select).toHaveValue("eu-west");
+  });
+
+  test("pw-spectra-dashboards-owner-and-shared-names-happy", async ({ page }) => {
+    const seed = await seedAuth(page, "admin");
+    const shared = seed.fixtures.shared_story_dashboard_id;
+    await openList(page);
+    const row = page.getByTestId(`spectra-dashboard-row-${shared}`);
+    await expect(row).toContainText("Ada Admin (admin)", { timeout: 60_000 });
+    await expect(row).toContainText("Tomas Reyes");
+
+    await openDashboard(page, shared);
+    await expect(page.getByTestId("spectra-dashboard-header")).toContainText("Ada Admin (admin)", {
+      timeout: 60_000,
+    });
+
+    // Teammate sees the owner by name too.
+    await seedAuth(page, "teammate", { skipData: true });
+    await openDashboard(page, shared);
+    await expect(page.getByTestId("spectra-dashboard-header")).toContainText("Ada Admin (admin)", {
+      timeout: 60_000,
+    });
+  });
+
   test("pw-spectra-dashboards-range-in-url-happy", async ({ page }) => {
     const seed = await seedAuth(page, "admin");
     await openDashboard(page, seed.fixtures.checkout_dashboard_id);
