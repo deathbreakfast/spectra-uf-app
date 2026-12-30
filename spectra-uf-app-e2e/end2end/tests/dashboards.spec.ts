@@ -170,7 +170,7 @@ test.describe("pw-spectra-dashboards", () => {
 
   test("pw-spectra-dashboards-variable-values-happy", async ({ page }) => {
     const seed = await seedAuth(page, "admin");
-    await openDashboard(page, seed.fixtures.checkout_dashboard_id);
+    await openDashboard(page, seed.fixtures.shared_story_dashboard_id);
 
     const select = page.getByTestId("spectra-dashboard-variable-region").locator("select");
     // The orders table's regions in range, after All.
@@ -186,6 +186,8 @@ test.describe("pw-spectra-dashboards", () => {
     const seed = await seedAuth(page, "admin");
     const shared = seed.fixtures.shared_story_dashboard_id;
     await openList(page);
+    // Search, so the row is on the first page however many dashboards other specs made.
+    await page.getByTestId("spectra-dashboards-search").locator("input").fill("Sign-in fixes");
     const row = page.getByTestId(`spectra-dashboard-row-${shared}`);
     await expect(row).toContainText("Ada Admin (admin)", { timeout: 60_000 });
     await expect(row).toContainText("Tomas Reyes");

@@ -379,7 +379,7 @@ fn checkout_panel(
 /// Sections and panels of the seeded dashboard: one of each panel kind over the e2e event
 /// table and metric, plus a text panel, and an Orders section over the orders table, whose
 /// personal field the page masks. The dashboard also has a `host` variable no table has a
-/// field for, and a `region` variable the orders table fills.
+/// field for.
 fn checkout_sections() -> Vec<Section> {
     let events = || PanelSource::EventTable {
         table: E2E_EVENT_TABLE.into(),
@@ -492,18 +492,11 @@ async fn checkout_dashboard_id() -> Result<String, StatusCode> {
             .map_err(fail)?;
             let mut dashboard = created.clone();
             dashboard.sections = checkout_sections();
-            dashboard.variables = vec![
-                Variable {
-                    name: "host".into(),
-                    field: "host".into(),
-                    default: None,
-                },
-                Variable {
-                    name: "region".into(),
-                    field: "region".into(),
-                    default: None,
-                },
-            ];
+            dashboard.variables = vec![Variable {
+                name: "host".into(),
+                field: "host".into(),
+                default: None,
+            }];
             store::save(
                 &admin,
                 &dashboard,
@@ -611,6 +604,12 @@ async fn shared_story_dashboard_id() -> Result<String, StatusCode> {
                 title: "Sign-in".into(),
                 collapsed: false,
                 panels: vec![orders, counter],
+            }];
+            // The orders table fills this variable's Select with its regions.
+            dashboard.variables = vec![Variable {
+                name: "region".into(),
+                field: "region".into(),
+                default: None,
             }];
             store::save(
                 &admin,
