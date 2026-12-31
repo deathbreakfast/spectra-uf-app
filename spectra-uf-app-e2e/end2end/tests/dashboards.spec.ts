@@ -188,7 +188,10 @@ test.describe("pw-spectra-dashboards", () => {
     await openList(page);
     // Search, so the row is on the first page however many dashboards other specs made.
     await page.getByTestId("spectra-dashboards-search").locator("input").fill("Sign-in fixes");
-    const row = page.getByTestId(`spectra-dashboard-row-${shared}`);
+    // The row test id marks the name cell; the owner and shared-with cells are its siblings.
+    const row = page
+      .getByRole("row")
+      .filter({ has: page.getByTestId(`spectra-dashboard-row-${shared}`) });
     await expect(row).toContainText("Ada Admin (admin)", { timeout: 60_000 });
     await expect(row).toContainText("Tomas Reyes");
 
