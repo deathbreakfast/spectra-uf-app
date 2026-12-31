@@ -53,6 +53,7 @@ spectra-core = { workspace = true }
 spectra-backend = { path = "../spectra-backend" }
 higgs = { workspace = true, optional = true }
 gauge = { workspace = true, optional = true }
+futures = { workspace = true, optional = true }
 
 valence = { workspace = true, optional = true }
 
@@ -76,6 +77,7 @@ ssr = [
     "leptos_meta/ssr",
     "leptos_router/ssr",
     "dep:leptos_axum",
+    "dep:futures",
     "orbital/ssr",
     "uf-integrations/ssr",
     "uf-integrations/offering-help",

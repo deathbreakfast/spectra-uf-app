@@ -20,7 +20,9 @@ use orbital::primitives::{
     SkeletonItem,
 };
 use spectra_backend::dashboards::view::ViewState;
-use spectra_backend::dashboards::{Dashboard, DashboardError, DashboardFilter, Variable, Version};
+use spectra_backend::dashboards::{
+    display_name, Dashboard, DashboardError, DashboardFilter, Principal, Variable, Version,
+};
 use spectra_backend::spectra_dashboard_path;
 
 use super::delete::DeleteDialog;
@@ -324,11 +326,14 @@ fn DashboardBody(
     let can_restore = access.with_untracked(|a| a.can_edit);
     let is_old = old_version.is_some();
     let owner = dashboard.owner.clone();
+    let owner_name = owner
+        .clone()
+        .map(|id| access.with_untracked(|a| display_name(&Principal::User(id), &a.names)));
     let (dashboard_id, title) = (dashboard.id.clone(), dashboard.title.clone());
 
     view! {
         <Flex vertical=true gap=SpacingSize::Size160.flex_gap()>
-            <DashboardHeader dashboard=dashboard.clone() favourite=favourite />
+            <DashboardHeader dashboard=dashboard.clone() favourite=favourite owner_name=owner_name />
             {old_version.map(|version| {
                 let n = version.number;
                 view! {
@@ -445,7 +450,12 @@ fn DashboardBody(
 }
 
 #[component]
-fn DashboardHeader(dashboard: Dashboard, favourite: bool) -> impl IntoView {
+fn DashboardHeader(
+    dashboard: Dashboard,
+    favourite: bool,
+    /// The owner's display name; `None` for built-ins.
+    owner_name: Option<String>,
+) -> impl IntoView {
     let fav = RwSignal::new(favourite);
     let id = dashboard.id.clone();
     let title = dashboard.title.clone();
@@ -464,7 +474,7 @@ fn DashboardHeader(dashboard: Dashboard, favourite: bool) -> impl IntoView {
             format!("Add {title} to favourites")
         }
     };
-    let owner = dashboard.owner.clone().map_or_else(
+    let owner = owner_name.map_or_else(
         || {
             view! {
                 <Badge appearance=BadgeAppearance::Tint color=BadgeColor::Informative size=BadgeSize::Small>

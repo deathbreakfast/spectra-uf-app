@@ -14,9 +14,10 @@
 //! compare-and-set), so of two saves that land at the same moment one wins and the other
 //! gets the conflict. Every save also writes a [`SpectraDashboardVersion`] row.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use chrono::Utc;
+use futures::future::try_join_all;
 use gauge::resource_permissions::{
     delete_resource_permission_bundle, ensure_resource_permission_bundle, ActorId, ResourceAction,
     ResourcePermissionSpec,
@@ -26,8 +27,9 @@ use valence::{Model, QueryCore, RecordId, RecordPredicate, StringPredicate, Vale
 
 use super::model::{
     validate_dashboard_text, Dashboard, DashboardError, DashboardFilter, DashboardScope,
-    DashboardSummary, Section, Variable, Version,
+    DashboardSummary, Principal, Section, Variable, Version,
 };
+use super::names::principal_names;
 use super::policies::SPECTRA_DASHBOARD;
 use super::sharing::granted;
 use crate::builtin_dashboards;
@@ -145,6 +147,23 @@ pub(super) async fn load_row(v: &Valence, id: &str) -> Result<SpectraDashboard, 
         .ok_or(DashboardError::NotFound)
 }
 
+/// The entries of `names` for the summary's owner and the people it's shared with.
+fn names_for(
+    summary: &DashboardSummary,
+    names: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    summary
+        .owner
+        .iter()
+        .map(|owner| Principal::User(owner.clone()))
+        .chain(summary.shared_with.iter().cloned())
+        .filter_map(|p| {
+            let key = p.key();
+            names.get(&key).map(|name| (key, name.clone()))
+        })
+        .collect()
+}
+
 async fn favourite_ids(v: &Valence, user_id: &str) -> Result<HashSet<String>, DashboardError> {
     let rows = SpectraDashboardFavourite::query(v, valence::use_!(r"On the **Spectra dashboards** list, we **load the dashboards you starred** so they show with a star and sort to the top. Only you see your own stars."))
         .where_user(RecordPredicate::Equals(RecordId::new(USER_TABLE, user_id)))
@@ -235,22 +254,48 @@ pub async fn list(
                 .map(|d| d.summary(favourites.contains(&d.id))),
         );
     }
+    let mut owned_rows = Vec::new();
+    let mut shared_rows = Vec::new();
     for row in &rows {
         let owner = record_bare_id(row.owner());
         // The query already leaves out your own rows for Shared; this is a cheap backstop.
         if scope != DashboardScope::Shared || owner != me {
             let dashboard = row_to_dashboard(row)?;
-            let mut summary = dashboard.summary(favourites.contains(&dashboard.id));
+            let summary = dashboard.summary(favourites.contains(&dashboard.id));
             if owner == me {
-                // Viewers include editors, so the View grant alone names everyone.
-                summary.shared_with = granted(v, &dashboard.id, ResourceAction::View)
-                    .await?
-                    .into_iter()
-                    .collect();
+                owned_rows.push(summary);
+            } else {
+                shared_rows.push(summary);
             }
-            out.push(summary);
         }
     }
+    // Viewers include editors, so the View grant alone names everyone. One Gauge read per
+    // owned dashboard, all at once.
+    let grants = try_join_all(
+        owned_rows
+            .iter()
+            .map(|summary| granted(v, &summary.id, ResourceAction::View)),
+    )
+    .await?;
+    for (summary, shared_with) in owned_rows.iter_mut().zip(grants) {
+        summary.shared_with = shared_with.into_iter().collect();
+    }
+    let mut saved: Vec<DashboardSummary> = owned_rows.into_iter().chain(shared_rows).collect();
+    let people: Vec<Principal> = saved
+        .iter()
+        .flat_map(|summary| {
+            summary
+                .owner
+                .iter()
+                .map(|owner| Principal::User(owner.clone()))
+                .chain(summary.shared_with.iter().cloned())
+        })
+        .collect();
+    let names = principal_names(v, &people).await;
+    for summary in &mut saved {
+        summary.names = names_for(summary, &names);
+    }
+    out.extend(saved);
     // The query matched the stored rows already. This also covers the built-ins and case
     // beyond ASCII.
     if let Some(needle) = needle {

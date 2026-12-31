@@ -10,13 +10,15 @@ mod model;
 pub mod view;
 
 pub use model::{
-    validate_dashboard_text, ChartKind, Dashboard, DashboardAccess, DashboardError,
+    display_name, validate_dashboard_text, ChartKind, Dashboard, DashboardAccess, DashboardError,
     DashboardFilter, DashboardScope, DashboardSummary, FilterOp, Layout, Panel, PanelSource,
     Principal, Section, TableOpts, TableSort, Variable, Version, Window, DASHBOARD_ERROR_PREFIX,
     DASHBOARD_GRID_COLUMNS, MAX_DASHBOARD_DESCRIPTION_CHARS, MAX_DASHBOARD_TITLE_CHARS,
     MAX_TABLE_PANEL_ROWS,
 };
 
+#[cfg(feature = "ssr")]
+pub mod names;
 #[cfg(feature = "ssr")]
 pub mod policies;
 #[cfg(feature = "ssr")]

@@ -22,12 +22,25 @@ use leptos_router::NavigateOptions;
 use super::dashboard_edit_path;
 use super::edit::PreviewAs;
 use crate::explore_time::{default_explore_datetime_range, range_from_datetime_range};
+use crate::server::dashboard_variable_values;
 
 const CUSTOM: &str = "custom";
 
 /// The text on a filter tag, such as `status = 500`.
 pub(super) fn filter_label(f: &DashboardFilter) -> String {
     format!("{} {} {}", f.field, filter_op_symbol(f.op), f.value)
+}
+
+/// A variable Select's options as (value, label): All, then the default and the value in
+/// the URL, then the values found in the data, each once.
+fn variable_options(known: &[String], from_data: &[String]) -> Vec<(String, String)> {
+    let mut options = vec![(String::new(), "All".to_string())];
+    for value in known.iter().chain(from_data) {
+        if !value.is_empty() && !options.iter().any(|(v, _)| v == value) {
+            options.push((value.clone(), value.clone()));
+        }
+    }
+    options
 }
 
 fn picker_range(state: &ViewState) -> DateTimeRange {
@@ -126,6 +139,8 @@ pub(super) fn DashboardToolbar(
     });
 
     let variables = dashboard.variables;
+    let dashboard_id = dashboard.id.clone();
+    let window = Memo::new(move |_| state.with(|s| s.range.window()));
     let builtin = dashboard.read_only;
     let editing = on_preview.is_some();
     let can_edit = access.can_edit && !editing && !old_version;
@@ -179,20 +194,37 @@ pub(super) fn DashboardToolbar(
                                     });
                                 }
                             });
-                            let mut options = vec![(String::new(), "All".to_string())];
-                            for value in [var.default, Some(current)].into_iter().flatten() {
-                                if !value.is_empty() && !options.iter().any(|(v, _)| *v == value) {
-                                    options.push((value.clone(), value));
+                            let known: Vec<String> = [var.default, Some(current)]
+                                .into_iter()
+                                .flatten()
+                                .collect();
+                            let (values_id, values_name) = (dashboard_id.clone(), name.clone());
+                            // Refetches when the range changes, never on a pick.
+                            let from_data = LocalResource::new(move || {
+                                let (id, name, window) =
+                                    (values_id.clone(), values_name.clone(), window.get());
+                                async move {
+                                    dashboard_variable_values(id, name.clone(), window)
+                                        .await
+                                        .unwrap_or_else(|e| {
+                                            log::warn!("Spectra dashboard: values for ${name} failed: {e}");
+                                            Vec::new()
+                                        })
                                 }
-                            }
+                            });
+                            let options = move || {
+                                let data = from_data.get().unwrap_or_default();
+                                variable_options(&known, &data)
+                                    .into_iter()
+                                    .map(|(value, label)| view! { <option value=value>{label}</option> })
+                                    .collect_view()
+                            };
                             let test_id = format!("spectra-dashboard-variable-{name}");
                             view! {
                                 <Field label=format!("${name}")>
                                     <div data-testid=test_id>
                                         <Select bind=SelectBind::new(selected)>
-                                            {options.into_iter().map(|(value, label)| view! {
-                                                <option value=value>{label}</option>
-                                            }).collect_view()}
+                                            {options}
                                         </Select>
                                     </div>
                                 </Field>
@@ -391,6 +423,18 @@ fn AddFilterDialog(open: RwSignal<bool>, on_add: Callback<DashboardFilter>) -> i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn variable_options_list_all_known_then_data_values_once() {
+        let known = ["eu-west".to_string(), "eu-west".to_string()];
+        let data = ["us-east".to_string(), "eu-west".to_string(), String::new()];
+        let values: Vec<String> = variable_options(&known, &data)
+            .into_iter()
+            .map(|(value, _)| value)
+            .collect();
+        assert_eq!(values, ["", "eu-west", "us-east"]);
+        assert_eq!(variable_options(&[], &[])[0].1, "All");
+    }
 
     #[test]
     fn filter_label_uses_the_symbol() {

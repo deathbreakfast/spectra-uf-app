@@ -140,15 +140,19 @@ pub async fn get_dashboard_view(
         .flat_map(|s| &s.panels)
         .filter_map(Panel::required_query_permission)
         .collect();
-    let mut missing_permissions = Vec::new();
-    for permission in needed {
-        let allowed = gauge::service::actor_can(&v, &permission)
-            .await
-            .map_err(|e| to_sfe(DashboardError::store(e)))?;
-        if !allowed {
-            missing_permissions.push(permission);
-        }
-    }
+    // One Gauge check per table or metric, all at once.
+    let allowed = futures::future::try_join_all(
+        needed
+            .iter()
+            .map(|permission| gauge::service::actor_can(&v, permission)),
+    )
+    .await
+    .map_err(|e| to_sfe(DashboardError::store(e)))?;
+    let missing_permissions: Vec<String> = needed
+        .into_iter()
+        .zip(allowed)
+        .filter_map(|(permission, allowed)| (!allowed).then_some(permission))
+        .collect();
     let request_access_href = match missing_permissions.first() {
         Some(first) => Some(request_access_href(&v, first).await),
         None => None,
@@ -329,6 +333,82 @@ pub async fn query_dashboard_panel(
         }
         EventAggregateResult::Pivot { headline, .. } => PanelData::Stat { headline },
     })
+}
+
+/// The values the toolbar offers for one dashboard variable.
+///
+/// These are the distinct values of the variable's field in `window`, across the dashboard's
+/// event tables that have the field. Runs as the session actor, so a table the viewer can't
+/// query adds nothing, and a field that is personal data in a table is never listed from it.
+/// A variable the dashboard doesn't have gets an empty list.
+///
+/// Sent as JSON, like [`query_dashboard_panel`], so the window keeps its shape.
+#[uf_product_macros::server(permission = "QueryTable")]
+#[server(input = Json)]
+pub async fn dashboard_variable_values(
+    /// Dashboard id.
+    dashboard_id: String,
+    /// Variable name.
+    variable: String,
+    /// The toolbar's time range.
+    window: Window,
+) -> Result<Vec<String>, ServerFnError> {
+    use chrono::Utc;
+    use spectra_backend::dashboards::store;
+    use spectra_backend::dashboards::view::{
+        merge_variable_values, pii_fields, source_fields, variable_value_sources,
+        variable_values_request,
+    };
+    use spectra_backend::{
+        execute_event_aggregate, spectra_query_permission_name, SpectraOpsError,
+    };
+    use spectra_core::EventAggregateResult;
+
+    use super::dashboards::{session_valence, to_sfe};
+    use super::to_server_fn_error;
+
+    let v = session_valence().await?;
+    let dashboard = store::get(&v, &dashboard_id, None).await.map_err(to_sfe)?;
+    let Some(field) = dashboard
+        .variables
+        .iter()
+        .find(|var| var.name == variable)
+        .map(|var| var.field.clone())
+    else {
+        return Ok(Vec::new());
+    };
+    let tables = variable_value_sources(&dashboard, &field, source_fields, pii_fields);
+    if tables.is_empty() {
+        return Ok(Vec::new());
+    }
+    let router = spectra_core::SpectraRouter::try_global()
+        .ok_or_else(|| to_server_fn_error(SpectraOpsError::BackendNotInstalled))?;
+    let now = Utc::now();
+    let (v, router, field) = (&v, &router, field.as_str());
+    let per_table = futures::future::join_all(tables.iter().map(|table| async move {
+        match gauge::service::actor_can(v, &spectra_query_permission_name(table)).await {
+            Ok(true) => {}
+            Ok(false) => return Vec::new(),
+            Err(err) => {
+                log::warn!("Spectra dashboard: checking {table} for variable values failed: {err}");
+                return Vec::new();
+            }
+        }
+        match execute_event_aggregate(router, &variable_values_request(table, field, window, now))
+            .await
+        {
+            Ok(EventAggregateResult::Slices { slices, .. }) => {
+                slices.into_iter().map(|slice| slice.label).collect()
+            }
+            Ok(_) => Vec::new(),
+            Err(err) => {
+                log::warn!("Spectra dashboard: values of {field} in {table} failed: {err}");
+                Vec::new()
+            }
+        }
+    }))
+    .await;
+    Ok(merge_variable_values(per_table.into_iter().flatten()))
 }
 
 /// A field of a panel source, as the panel editor offers it.

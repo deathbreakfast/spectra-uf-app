@@ -4661,6 +4661,7 @@ name = "spectra-app"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "futures",
  "gauge",
  "higgs",
  "icondata",
@@ -4706,6 +4707,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "chrono",
+ "futures",
  "gauge",
  "lepton-identity",
  "log",

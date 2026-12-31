@@ -377,8 +377,9 @@ fn checkout_panel(
 }
 
 /// Sections and panels of the seeded dashboard: one of each panel kind over the e2e event
-/// table and metric, plus a text panel, and a `host` variable the event table has no field
-/// for.
+/// table and metric, plus a text panel, and an Orders section over the orders table, whose
+/// personal field the page masks. The dashboard also has a `host` variable no table has a
+/// field for.
 fn checkout_sections() -> Vec<Section> {
     let events = || PanelSource::EventTable {
         table: E2E_EVENT_TABLE.into(),
@@ -429,7 +430,47 @@ fn checkout_sections() -> Vec<Section> {
                 ),
             ],
         },
+        Section {
+            id: "orders".into(),
+            title: "Orders".into(),
+            collapsed: false,
+            panels: vec![orders_table(), orders_by_customer()],
+        },
     ]
+}
+
+/// Newest orders with the personal `customer_email` column, which the page masks.
+fn orders_table() -> Panel {
+    let mut panel = checkout_panel(
+        "orders-table",
+        "Latest orders",
+        PanelSource::EventTable {
+            table: E2E_ORDERS_TABLE.into(),
+        },
+        ChartKind::Table,
+        (0, 0, 6),
+    );
+    panel.table = Some(TableOpts {
+        columns: vec!["status".into(), "customer_email".into()],
+        sort: None,
+        limit: 10,
+    });
+    panel
+}
+
+/// Orders grouped by the personal `customer_email` field, which the chart shows as stand-ins.
+fn orders_by_customer() -> Panel {
+    let mut panel = checkout_panel(
+        "orders-by-customer",
+        "Orders by customer",
+        PanelSource::EventTable {
+            table: E2E_ORDERS_TABLE.into(),
+        },
+        ChartKind::Bar,
+        (0, 6, 6),
+    );
+    panel.group_by = vec!["customer_email".into()];
+    panel
 }
 
 /// The admin-owned "Checkout health" dashboard, created on first use and reused after.
@@ -563,6 +604,12 @@ async fn shared_story_dashboard_id() -> Result<String, StatusCode> {
                 title: "Sign-in".into(),
                 collapsed: false,
                 panels: vec![orders, counter],
+            }];
+            // The orders table fills this variable's Select with its regions.
+            dashboard.variables = vec![Variable {
+                name: "region".into(),
+                field: "region".into(),
+                default: None,
             }];
             store::save(
                 &admin,

@@ -18,7 +18,7 @@ use orbital_datatable::{
     DataTableLoadingStyle, DataTableRowModel, DataTableSource, DataTableToolbarConfig, DataValue,
     PagingMode,
 };
-use spectra_backend::dashboards::{DashboardScope, DashboardSummary, Principal};
+use spectra_backend::dashboards::{display_name, DashboardScope, DashboardSummary, Principal};
 use spectra_backend::spectra_dashboard_path;
 
 use super::new_dialog::NewDashboardDialog;
@@ -75,25 +75,24 @@ pub(super) fn matching<'a>(
         .collect()
 }
 
-fn principal_label(p: &Principal) -> String {
-    match p {
-        Principal::User(id) | Principal::Group(id) => id.clone(),
-    }
-}
-
 fn to_row(d: &DashboardSummary) -> DataTableRowModel {
     let flag = |on: bool| if on { "true" } else { "" }.to_string();
     let mut cells = HashMap::new();
     cells.insert("name".into(), d.title.clone());
     cells.insert("description".into(), d.description.clone());
     cells.insert("favourite".into(), flag(d.favourite));
-    cells.insert("owner".into(), d.owner.clone().unwrap_or_default());
+    cells.insert(
+        "owner".into(),
+        d.owner.clone().map_or_else(String::new, |owner| {
+            display_name(&Principal::User(owner), &d.names)
+        }),
+    );
     cells.insert("read_only".into(), flag(d.read_only));
     cells.insert(
         "shared".into(),
         d.shared_with
             .iter()
-            .map(principal_label)
+            .map(|p| display_name(p, &d.names))
             .collect::<Vec<_>>()
             .join("\n"),
     );
@@ -423,6 +422,10 @@ mod tests {
             version: 1,
             updated_at: Utc::now(),
             shared_with: vec![Principal::User("u2".into()), Principal::Group("ops".into())],
+            names: [("user:u1", "Ines Duarte (u1)"), ("group:ops", "Operations")]
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
         }
     }
 
@@ -452,7 +455,9 @@ mod tests {
         ] {
             assert!(row.record.get(key).is_some(), "{key}");
         }
-        assert_eq!(text(&row.record, "shared"), "u2\nops");
+        // Names where the server found them, ids otherwise.
+        assert_eq!(text(&row.record, "owner"), "Ines Duarte (u1)");
+        assert_eq!(text(&row.record, "shared"), "u2\nOperations");
         assert_eq!(row.record.id, "checkout");
     }
 }

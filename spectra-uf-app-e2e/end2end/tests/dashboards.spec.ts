@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { test, expect, seedAuth, waitForHydrated, expandShellNav } from "./fixtures";
 
 const BUILTIN = "photon-throughput";
+const BUILTIN_TITLE = "Photon throughput";
 const EVENT_PERMISSION = "spectra.query.platform_smoke_event";
 
 async function openList(page: Page) {
@@ -48,9 +49,14 @@ test.describe("pw-spectra-dashboards", () => {
     await expect(page.getByTestId("spectra-dashboards-empty-shared")).toBeVisible();
 
     await page.getByTestId("spectra-dashboards-tab-all").click();
+    // Other specs leave many dashboards behind, so find each row by name rather than
+    // expecting it on the unfiltered list's first page.
+    const search = page.getByTestId("spectra-dashboards-search").locator("input");
+    await search.fill(BUILTIN_TITLE);
     const builtinRow = page.getByTestId(`spectra-dashboard-row-${BUILTIN}`);
     await expect(builtinRow).toBeVisible();
     await expect(page.getByTestId("spectra-dashboard-builtin-badge").first()).toBeVisible();
+    await search.fill("Checkout health");
     await expect(page.getByTestId(`spectra-dashboard-row-${checkout}`)).toBeVisible();
     // Switching tabs keeps the page mounted.
     await expectSameNode(page, "spectra-dashboards-page");
@@ -75,6 +81,11 @@ test.describe("pw-spectra-dashboards", () => {
     await expect(empty).toBeVisible();
     await empty.getByRole("button", { name: "Clear search" }).click();
     await expect(search).toHaveValue("");
+    // Clearing brings the list back. The built-in may sit past the first page when other
+    // specs have made many dashboards, so search for it by name.
+    await expect(empty).toHaveCount(0);
+    await expect(page.getByRole("row").nth(1)).toBeVisible();
+    await search.fill(BUILTIN_TITLE);
     await expect(page.getByTestId(`spectra-dashboard-row-${BUILTIN}`)).toBeVisible();
   });
 
@@ -141,6 +152,71 @@ test.describe("pw-spectra-dashboards", () => {
     await expect(bar.getByTestId("spectra-dashboard-panel-variable-note")).toContainText(
       "$host not applied",
     );
+  });
+
+  test("pw-spectra-dashboards-checkout-masking-happy", async ({ page }) => {
+    const seed = await seedAuth(page, "admin");
+    await openDashboard(page, seed.fixtures.checkout_dashboard_id);
+
+    const table = panel(page, "orders-table").getByTestId("spectra-dashboard-table-panel");
+    await expect(table).toContainText("paid", { timeout: 60_000 });
+    await expect(table.getByTestId("spectra-dashboard-masked-note")).toContainText(
+      "customer_email is personal data, so it's hidden here.",
+    );
+    await expect(table.getByTestId("spectra-dashboard-masked-badge").first()).toBeVisible();
+
+    const chart = panel(page, "orders-by-customer");
+    await expect(chart.getByTestId("spectra-event-bar-chart")).toBeVisible({ timeout: 60_000 });
+    await expect(chart.getByTestId("spectra-dashboard-panel-stand-ins")).toContainText(
+      "customer_email is personal data, so each value shows as a stand-in such as Customer 1.",
+    );
+    await chart.getByRole("button", { name: "Panel actions" }).click();
+    await page.getByRole("menuitem", { name: "View as table" }).click();
+    const values = chart.getByTestId("spectra-dashboard-panel-as-table");
+    for (const label of ["Customer 1", "Customer 2", "Customer 3"]) {
+      await expect(values).toContainText(label);
+    }
+    await expect(page.getByTestId("spectra-dashboard-page")).not.toContainText("@example.com");
+  });
+
+  test("pw-spectra-dashboards-variable-values-happy", async ({ page }) => {
+    const seed = await seedAuth(page, "admin");
+    await openDashboard(page, seed.fixtures.shared_story_dashboard_id);
+
+    const select = page.getByTestId("spectra-dashboard-variable-region").locator("select");
+    // The orders table's regions in range, after All.
+    await expect(select.locator("option")).toHaveText(["All", "eu-west", "us-east"], {
+      timeout: 60_000,
+    });
+    await select.selectOption("eu-west");
+    await expect(page).toHaveURL(/var\.region=eu-west/);
+    await expect(select).toHaveValue("eu-west");
+  });
+
+  test("pw-spectra-dashboards-owner-and-shared-names-happy", async ({ page }) => {
+    const seed = await seedAuth(page, "admin");
+    const shared = seed.fixtures.shared_story_dashboard_id;
+    await openList(page);
+    // Search, so the row is on the first page however many dashboards other specs made.
+    await page.getByTestId("spectra-dashboards-search").locator("input").fill("Sign-in fixes");
+    // The row test id marks the name cell; the owner and shared-with cells are its siblings.
+    const row = page
+      .getByRole("row")
+      .filter({ has: page.getByTestId(`spectra-dashboard-row-${shared}`) });
+    await expect(row).toContainText("Ada Admin (admin)", { timeout: 60_000 });
+    await expect(row).toContainText("Tomas Reyes");
+
+    await openDashboard(page, shared);
+    await expect(page.getByTestId("spectra-dashboard-header")).toContainText("Ada Admin (admin)", {
+      timeout: 60_000,
+    });
+
+    // Teammate sees the owner by name too.
+    await seedAuth(page, "teammate", { skipData: true });
+    await openDashboard(page, shared);
+    await expect(page.getByTestId("spectra-dashboard-header")).toContainText("Ada Admin (admin)", {
+      timeout: 60_000,
+    });
   });
 
   test("pw-spectra-dashboards-range-in-url-happy", async ({ page }) => {

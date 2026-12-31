@@ -86,6 +86,29 @@ async fn seed_user(id: &str, email_verified: bool, valence: &Valence) {
         .expect("upsert user");
 }
 
+/// Give a seeded user a profile, so pages that show people by name have one to show.
+async fn seed_profile(id: &str, display_name: &str, valence: &Valence) {
+    let now = Utc::now();
+    let profile = lepton::generated::UserProfile::new(
+        valence::RecordId::new("user", id),
+        display_name.to_string(),
+        display_name.to_string(),
+        now,
+        now,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+    .expect("build profile");
+    lepton::generated::UserProfile::create(profile, valence, valence::use_!(r#"**Test:** Fixture **User Profile** save for `e2e_valence` so the suite can arrange and assert persistence behavior. CI and developers running the suite only."#))
+        .await
+        .expect("create profile");
+}
+
 async fn seed_super_user_with_member(system: &Valence, member_user_id: &str) {
     let super_group = gauge::generated::PermissionGroup::new(
         None,
@@ -194,6 +217,12 @@ async fn grant_query_table(admin_ctx: &Valence, user_id: &str) {
         .expect("grant QueryTable");
 }
 
+/// Display name on admin's profile. Pages show it with a short id: "Ada Admin (admin)".
+pub const E2E_ADMIN_DISPLAY_NAME: &str = "Ada Admin";
+
+/// Display name on teammate's profile: "Tomas Reyes (teamma)" on the page.
+pub const E2E_TEAMMATE_DISPLAY_NAME: &str = "Tomas Reyes";
+
 /// Name of the Gauge group the sharing spec shares dashboards with.
 pub const E2E_SHARE_GROUP_NAME: &str = "Checkout team";
 
@@ -266,6 +295,8 @@ pub async fn init_e2e_valence() {
     seed_user("outsider", true, &system).await;
     seed_user("unverified", false, &system).await;
     seed_user("teammate", true, &system).await;
+    seed_profile("admin", E2E_ADMIN_DISPLAY_NAME, &system).await;
+    seed_profile("teammate", E2E_TEAMMATE_DISPLAY_NAME, &system).await;
     seed_super_user_with_member(&system, "admin").await;
 
     sync_permission_manifests(&system, &[spectra_query_manifest()])
