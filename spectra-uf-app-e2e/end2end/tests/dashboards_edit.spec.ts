@@ -305,12 +305,16 @@ test.describe("pw-spectra-dashboards-edit", () => {
     const target = page.locator("[data-section-grid]").last();
     const targetId = await target.getAttribute("data-section-grid");
     expect(targetId).not.toEqual(fromId);
-    await target.scrollIntoViewIfNeeded();
 
+    // Grab the handle while it's on screen, then bring the new section into view with the
+    // button still held: on a short viewport the two aren't visible together.
+    await handle(page, "events").scrollIntoViewIfNeeded();
     const grip = (await handle(page, "events").boundingBox())!;
-    const box = (await target.boundingBox())!;
     await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
     await page.mouse.down();
+    await page.mouse.move(grip.x + grip.width / 2 + 5, grip.y + grip.height / 2 + 5, { steps: 2 });
+    await target.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const box = (await target.boundingBox())!;
     await page.mouse.move(box.x + 10, box.y + 10, { steps: 8 });
     await expect(target).toHaveAttribute("data-drop-target", "true");
     await page.mouse.up();
