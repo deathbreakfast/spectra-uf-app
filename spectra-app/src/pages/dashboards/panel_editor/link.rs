@@ -7,8 +7,8 @@ use spectra_backend::dashboards::{
     ChartKind, DashboardFilter, FilterOp, Layout, Panel, PanelSource, TableOpts, TableSort, Window,
 };
 use spectra_backend::query_url::{
-    decode, FilterOp as LinkOp, LinkFilter, QueryBucket, QueryLink, QueryLinkError, QueryMeasure,
-    QuerySort, QuerySource, QueryView, QueryWindow, WindowPreset,
+    decode, FilterOp as LinkOp, LinkFilter, LinkFilterLogic, QueryBucket, QueryLink,
+    QueryLinkError, QueryMeasure, QuerySort, QuerySource, QueryView, QueryWindow, WindowPreset,
 };
 use spectra_core::EventMeasure;
 
@@ -76,6 +76,8 @@ pub(super) struct LinkImport {
     pub unknown: Vec<UnknownField>,
     /// Filters whose comparison a panel filter can't express.
     pub dropped_filters: Vec<LinkFilter>,
+    /// The link matched any one of several filters (`fl=or`); panel filters must all match.
+    pub any_filter_became_all: bool,
     /// The link's window. The panel follows the dashboard unless the editor keeps this.
     pub window: Window,
 }
@@ -150,6 +152,10 @@ pub(super) const fn link_op(op: FilterOp) -> LinkOp {
         FilterOp::Lt => LinkOp::Lt,
     }
 }
+
+/// Gap shown when a link's "any filter" logic became the panel's "every filter".
+pub(super) const ANY_FILTER_BECAME_ALL: &str =
+    "The link matches rows that pass any of its filters; this panel shows only rows that pass all of them.";
 
 /// "`amount ≥ 5` can't be a panel filter yet, so it was left out."
 pub(super) fn dropped_filter_message(filter: &LinkFilter) -> String {
@@ -305,6 +311,7 @@ pub(super) fn panel_from_link(link: &QueryLink, fields: Option<&[SourceField]>) 
     }
 
     LinkImport {
+        any_filter_became_all: link.filter_logic == LinkFilterLogic::Or && panel.filters.len() > 1,
         panel,
         unknown,
         dropped_filters,

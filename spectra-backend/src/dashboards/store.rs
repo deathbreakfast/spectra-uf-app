@@ -10,9 +10,9 @@
 //!
 //! [`save`] takes the version the editor started from. When the stored version has moved
 //! on, it returns [`DashboardError::Conflict`] with the newest number and writes nothing.
-//! The check reads and then writes, so two saves that land at the same moment can both
-//! pass; the second simply becomes the newer version. Nothing is lost either way, because
-//! every save also writes a [`SpectraDashboardVersion`] row.
+//! The write only goes through while the stored version still equals that number (a Valence
+//! compare-and-set), so of two saves that land at the same moment one wins and the other
+//! gets the conflict. Every save also writes a [`SpectraDashboardVersion`] row.
 
 use std::collections::HashSet;
 
@@ -22,7 +22,7 @@ use gauge::resource_permissions::{
     ResourcePermissionSpec,
 };
 use serde::{Deserialize, Serialize};
-use valence::{Model, RecordId, RecordPredicate, Valence};
+use valence::{Model, QueryCore, RecordId, RecordPredicate, StringPredicate, Valence};
 
 use super::model::{
     validate_dashboard_text, Dashboard, DashboardError, DashboardFilter, DashboardScope,
@@ -169,6 +169,11 @@ pub async fn is_favourite(v: &Valence, id: &str) -> Result<bool, DashboardError>
     Ok(!rows.is_empty())
 }
 
+/// Field filters from one `QueryCore`, for a [`QueryCore::where_any`] group.
+fn clauses(build: impl FnOnce(QueryCore) -> QueryCore) -> Vec<valence::WhereClause> {
+    build(QueryCore::new(DASHBOARD_TABLE.to_string())).where_clauses
+}
+
 /// List the dashboards the caller can open.
 ///
 /// `Mine` is what the caller owns, `Shared` is what others shared with them, and `All` is
@@ -192,8 +197,33 @@ pub async fn list(
             r"On the **Spectra dashboards** list, we **load every dashboard you can open**: ones you own and ones shared with you. The list shows each one's title, description, owner and when it was last saved."
         ),
     );
-    if scope == DashboardScope::Mine {
-        query = query.where_owner(RecordPredicate::Equals(RecordId::new(USER_TABLE, &me)));
+    let mine = RecordId::new(USER_TABLE, &me);
+    let mut any_of: Vec<Vec<Vec<valence::WhereClause>>> = Vec::new();
+    match scope {
+        DashboardScope::Mine => query = query.where_owner(RecordPredicate::Equals(mine)),
+        // Valence has no not-equals for records, so "owner isn't me" is "sorts before or
+        // after me".
+        DashboardScope::Shared => any_of.push(vec![
+            clauses(|c| c.where_record("owner".into(), RecordPredicate::LessThan(mine.clone()))),
+            clauses(|c| c.where_record("owner".into(), RecordPredicate::GreaterThan(mine))),
+        ]),
+        DashboardScope::All => {}
+    }
+    let needle = q.map(str::trim).filter(|s| !s.is_empty());
+    if let Some(needle) = needle {
+        // `Contains` is a LIKE, which ignores ASCII case on the mem and SQLite backends.
+        any_of.push(vec![
+            clauses(|c| c.where_string("title".into(), StringPredicate::Contains(needle.into()))),
+            clauses(|c| {
+                c.where_string(
+                    "description".into(),
+                    StringPredicate::Contains(needle.into()),
+                )
+            }),
+        ]);
+    }
+    for groups in any_of {
+        query.inner = query.inner.where_any(groups);
     }
     let rows = query.await.map_err(map_valence)?;
 
@@ -207,7 +237,7 @@ pub async fn list(
     }
     for row in &rows {
         let owner = record_bare_id(row.owner());
-        // Mine is filtered in the query; Shared (readable, not owned) still needs this pass.
+        // The query already leaves out your own rows for Shared; this is a cheap backstop.
         if scope != DashboardScope::Shared || owner != me {
             let dashboard = row_to_dashboard(row)?;
             let mut summary = dashboard.summary(favourites.contains(&dashboard.id));
@@ -221,7 +251,9 @@ pub async fn list(
             out.push(summary);
         }
     }
-    if let Some(needle) = q.map(str::trim).filter(|s| !s.is_empty()) {
+    // The query matched the stored rows already. This also covers the built-ins and case
+    // beyond ASCII.
+    if let Some(needle) = needle {
         let needle = needle.to_lowercase();
         out.retain(|d| {
             d.title.to_lowercase().contains(&needle)
@@ -397,17 +429,37 @@ pub async fn save(
     }
     let number = current.saturating_add(1);
     let body = Body::of(&next).to_json()?;
-    let updated = row
-        .get_mutable(v, valence::use_!(r"When you save a **Spectra dashboard**, we **write your changes** to its title, description and panel queries and move it to the next version number. Everyone who can open the dashboard sees the new version."))
+    let purpose = valence::use_!(
+        r"When you save a **Spectra dashboard**, we **write your changes** to its title, description and panel queries and move it to the next version number. Everyone who can open the dashboard sees the new version."
+    );
+    let data = row
+        .get_mutable(v, purpose)
         .set_title(next.title.clone())
         .and_then(|m| m.set_description(next.description.clone()))
         .and_then(|m| m.set_body(body))
         .and_then(|m| m.set_version(i64::from(number)))
         .and_then(|m| m.set_updated_at(Utc::now()))
         .map_err(map_valence)?
-        .commit()
-        .await
-        .map_err(map_valence)?;
+        .build();
+    // Written only while the stored version is still `current`, so a save that landed since
+    // the read above makes this one a conflict instead of silently becoming the next version.
+    let updated = match SpectraDashboard::update_if(
+        &dashboard.id,
+        data,
+        "version",
+        serde_json::json!(i64::from(current)),
+        v,
+        purpose,
+    )
+    .await
+    {
+        Ok(row) => row,
+        Err(valence::Error::Conflict(_)) => {
+            let current = to_u32(*load_row(v, &dashboard.id).await?.version());
+            return Err(DashboardError::Conflict { current });
+        }
+        Err(err) => return Err(map_valence(err)),
+    };
     let saved = row_to_dashboard(&updated)?;
     write_version(
         v,

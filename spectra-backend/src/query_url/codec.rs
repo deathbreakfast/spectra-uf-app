@@ -5,8 +5,8 @@ use std::fmt;
 use chrono::{DateTime, SecondsFormat, Utc};
 
 use super::types::{
-    Decoded, FilterOp, LinkFilter, QueryBucket, QueryLink, QueryMeasure, QuerySort, QuerySource,
-    QueryView, QueryWindow, WindowPreset,
+    Decoded, FilterOp, LinkFilter, LinkFilterLogic, QueryBucket, QueryLink, QueryMeasure,
+    QuerySort, QuerySource, QueryView, QueryWindow, WindowPreset,
 };
 use crate::{encode_ops_path_segment, validate_spectra_query_name, SpectraQueryNameError};
 
@@ -77,6 +77,9 @@ impl QueryLink {
                     encode_value(&f.value)
                 ),
             ));
+        }
+        if self.filter_logic == LinkFilterLogic::Or && !self.filters.is_empty() {
+            pairs.push(("fl", self.filter_logic.token().to_string()));
         }
         if !self.cols.is_empty() {
             let cols: Vec<String> = self
@@ -226,6 +229,7 @@ pub fn decode(input: &str) -> Result<Decoded, QueryLinkError> {
             "agg" => link.agg = Some(non_empty(key, value.clone())?),
             "group" => link.group = Some(non_empty(key, value.clone())?),
             "split" => link.split = Some(non_empty(key, value.clone())?),
+            "fl" => link.filter_logic = LinkFilterLogic::from_token(&value).ok_or_else(invalid)?,
             "bucket" => link.bucket = Some(QueryBucket::from_token(&value).ok_or_else(invalid)?),
             "limit" => {
                 link.limit = Some(value.parse().ok().filter(|n| *n > 0).ok_or_else(invalid)?);
@@ -251,9 +255,9 @@ pub fn decode(input: &str) -> Result<Decoded, QueryLinkError> {
     })
 }
 
-const KEYS: [&str; 13] = [
-    "window", "from", "to", "view", "measure", "agg", "group", "split", "bucket", "f", "cols",
-    "sort", "limit",
+const KEYS: [&str; 14] = [
+    "window", "from", "to", "view", "measure", "agg", "group", "split", "bucket", "f", "fl",
+    "cols", "sort", "limit",
 ];
 
 fn parse_source(path: &str) -> Result<QuerySource, QueryLinkError> {

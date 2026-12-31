@@ -274,6 +274,33 @@ impl FilterOp {
     }
 }
 
+/// How a link's filters combine (`fl=and` or `fl=or`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LinkFilterLogic {
+    /// Every filter must match. Links without `fl` use this.
+    #[default]
+    And,
+    /// Any one filter may match (`fl=or`).
+    Or,
+}
+
+impl LinkFilterLogic {
+    /// URL token.
+    #[must_use]
+    pub const fn token(self) -> &'static str {
+        match self {
+            Self::And => "and",
+            Self::Or => "or",
+        }
+    }
+
+    pub(super) fn from_token(token: &str) -> Option<Self> {
+        [Self::And, Self::Or]
+            .into_iter()
+            .find(|l| l.token() == token)
+    }
+}
+
 /// One `f=field:op:value` filter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkFilter {
@@ -313,8 +340,10 @@ pub struct QueryLink {
     pub split: Option<String>,
     /// Time bucket width.
     pub bucket: Option<QueryBucket>,
-    /// Filters, all of which must match.
+    /// Filters, combined by [`Self::filter_logic`].
     pub filters: Vec<LinkFilter>,
+    /// Whether every filter or any one filter must match.
+    pub filter_logic: LinkFilterLogic,
     /// Visible columns, in order.
     pub cols: Vec<String>,
     /// Sort order.
@@ -337,6 +366,7 @@ impl QueryLink {
             split: None,
             bucket: None,
             filters: Vec::new(),
+            filter_logic: LinkFilterLogic::And,
             cols: Vec::new(),
             sort: None,
             limit: None,

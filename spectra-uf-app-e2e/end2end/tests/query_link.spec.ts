@@ -32,6 +32,27 @@ test.describe("pw-spectra-query-link", () => {
     await expect(page.getByTestId("spectra-query-link-notice")).toHaveCount(0);
   });
 
+  test("pw-spectra-query-link-or-filters-happy", async ({ page }) => {
+    const seeded = await seedAuth(page, "admin");
+    const second = "Second info row";
+    await page.goto(
+      eventLink(
+        seeded.fixtures.event_table,
+        `window=1h&view=log&f=message:eq:${encodeURIComponent(WARN_ROW)}` +
+          `&f=message:eq:${encodeURIComponent(second)}&fl=or`,
+      ),
+      { waitUntil: "domcontentloaded" },
+    );
+    await waitForHydrated(page);
+    await expectGridHasRows(page, 2);
+    const body = page.getByTestId("spectra-event-data-grid").locator("tbody");
+    // With "all must match" no row could pass both filters; "any" shows both rows.
+    await expect(body).toContainText(WARN_ROW, { timeout: 60_000 });
+    await expect(body).toContainText(second);
+    await expect(body).not.toContainText(seeded.fixtures.seed_message);
+    await expect(page).toHaveURL(/[?&]fl=or(&|$)/);
+  });
+
   test("pw-spectra-query-link-view-change-updates-address-happy", async ({ page }) => {
     const seeded = await seedAuth(page, "admin");
     await page.goto(eventLink(seeded.fixtures.event_table, "window=1h&view=log"), {
