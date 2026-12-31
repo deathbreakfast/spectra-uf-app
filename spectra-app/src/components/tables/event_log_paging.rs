@@ -9,19 +9,19 @@ use chrono::{DateTime, Utc};
 use leptos::prelude::ServerFnError;
 use orbital_datatable::{DataRecord, DataValue, PageFetcher};
 use orbital_paging::{Page, PageRequest, SortDirectionWire};
+use spectra_backend::LinkFilter;
 use spectra_core::{
-    EventQuery, EventQueryResult, GridFilterModel, GridPaginationModel, GridSortDirection,
-    GridSortItem,
+    EventQuery, EventQueryResult, GridPaginationModel, GridSortDirection, GridSortItem,
 };
 
 use super::event_grid_mapper::display_field_value;
-use super::filter_bridge::filter_query_to_grid;
+use super::filter_bridge::{filter_query_to_grid, link_filters_to_grid};
 use crate::server::query_events;
 
 /// Rows per event log page.
 pub const EVENT_LOG_PAGE_SIZE: u32 = 50;
 
-/// Table and time range every page of one event log shares.
+/// Table, time range and filters every page of one event log shares.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EventLogScope {
     /// Event table name.
@@ -30,6 +30,8 @@ pub struct EventLogScope {
     pub start: DateTime<Utc>,
     /// Range end.
     pub end: DateTime<Utc>,
+    /// The explorer's filters, all of which every row must match.
+    pub filters: Vec<LinkFilter>,
 }
 
 impl EventLogScope {
@@ -89,10 +91,11 @@ pub fn page_request_to_event_query(scope: &EventLogScope, request: &PageRequest)
             sort: GridSortDirection::Desc,
         });
     }
-    let mut filter = request
-        .filter
-        .as_ref()
-        .map_or_else(GridFilterModel::default, filter_query_to_grid);
+    // The explorer's filters always apply; a filter from the table itself narrows further.
+    let mut filter = link_filters_to_grid(&scope.filters);
+    if let Some(extra) = request.filter.as_ref().map(filter_query_to_grid) {
+        filter.items.extend(extra.items);
+    }
     filter.quick_filter_values = request
         .quick_search
         .as_deref()
@@ -192,7 +195,30 @@ mod tests {
             table: "platform_smoke_event".into(),
             start: DateTime::<Utc>::from_timestamp(1_700_000_000, 0).unwrap_or_default(),
             end: DateTime::<Utc>::from_timestamp(1_700_003_600, 0).unwrap_or_default(),
+            filters: Vec::new(),
         }
+    }
+
+    #[test]
+    fn scope_filters_apply_to_every_page_happy_path() {
+        let mut filtered = scope();
+        filtered.filters = vec![LinkFilter {
+            field: "status".into(),
+            op: spectra_backend::FilterOp::Eq,
+            value: "failed".into(),
+        }];
+        let first = filtered.first_page_query();
+        assert_eq!(first.filter.items.len(), 1);
+        assert_eq!(first.filter.items[0].field, "status");
+        let mut later = first_page_request();
+        later.offset = EVENT_LOG_PAGE_SIZE;
+        assert_eq!(
+            page_request_to_event_query(&filtered, &later)
+                .filter
+                .items
+                .len(),
+            1
+        );
     }
 
     #[test]

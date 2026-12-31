@@ -149,32 +149,20 @@ const SPECTRA_HELP_STEPS_SEEN = [
   },
   {
     route: "/spectra/schema/:name/explore",
-    feature_highlight: "spectra-event-time-range",
-    spotlight: "spectra-event-time-range",
+    feature_highlight: "spectra-event-window",
+    spotlight: "spectra-time-window",
     replay: false,
   },
   {
     route: "/spectra/schema/:name/explore",
-    feature_highlight: "spectra-event-view-picker",
-    spotlight: "spectra-event-view-picker",
+    feature_highlight: "spectra-event-view-tabs",
+    spotlight: "spectra-event-view-tabs",
     replay: false,
   },
   {
     route: "/spectra/schema/:name/explore",
-    feature_highlight: "spectra-aggregation-measure",
-    spotlight: "spectra-aggregation-measure",
-    replay: false,
-  },
-  {
-    route: "/spectra/schema/:name/explore",
-    feature_highlight: "spectra-aggregation-bucket",
-    spotlight: "spectra-aggregation-bucket",
-    replay: false,
-  },
-  {
-    route: "/spectra/schema/:name/explore",
-    feature_highlight: "spectra-aggregation-group-by",
-    spotlight: "spectra-aggregation-group-by",
+    feature_highlight: "spectra-event-filters",
+    spotlight: "spectra-event-filters",
     replay: false,
   },
   {
@@ -439,35 +427,33 @@ export async function openEventExplore(
   });
 }
 
-const EVENT_VIEW_TEST_IDS: Record<string, string> = {
-  "Event log": "spectra-event-view-event-log",
-  "Time series": "spectra-event-view-time-series",
-  "Bar chart": "spectra-event-view-bar-chart",
-  "Pie chart": "spectra-event-view-pie-chart",
-};
+/** Lab table with a personal field (`customer_email`) and a number (`amount_cents`). */
+export const ORDERS_TABLE = "shop_orders";
 
-export async function selectEventView(page: Page, label: string) {
-  const testId = EVENT_VIEW_TEST_IDS[label];
-  expect(testId, `unknown event view label: ${label}`).toBeTruthy();
-  const picker = page.getByTestId("spectra-event-view-picker");
-  const select = picker.locator("select");
-  if ((await select.count()) > 0) {
-    const option = picker.getByTestId(testId);
-    const value = await option.getAttribute("value");
-    expect(value, `missing value on ${testId}`).toBeTruthy();
-    await select.selectOption(value!);
-  } else {
-    await page.getByTestId(testId).getByRole("button").click();
-  }
-  if (label !== "Event log") {
-    await expect(
-      page.getByTestId("spectra-aggregation-measure").locator("select"),
-    ).toBeVisible({
+const EVENT_VIEWS = ["Rows", "Time series", "Bar", "Pie", "Table"] as const;
+export type EventView = (typeof EVENT_VIEWS)[number];
+
+/** Picks a view tab. Every change applies at once, so there is nothing else to press. */
+export async function selectEventView(page: Page, label: EventView) {
+  const tab = page
+    .getByTestId("spectra-event-view-tabs")
+    .getByRole("tab", { name: label, exact: true });
+  await expect(tab).toBeVisible({ timeout: 60_000 });
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  if (label !== "Rows") {
+    await expect(page.getByTestId("spectra-event-measure").locator("select")).toBeVisible({
       timeout: 60_000,
     });
   }
-  // Chart views wait for See; Event log applies immediately (Show rows still safe).
-  await page.getByTestId("spectra-event-see").getByRole("button").click();
+}
+
+/** Picks a preset (by its URL token, such as `6h`) or `custom` in the shared window picker. */
+export async function pickWindow(page: Page, value: string) {
+  const select = page.getByTestId("spectra-time-window").locator("select");
+  await expect(select).toBeVisible({ timeout: 60_000 });
+  await select.selectOption(value);
+  await expect(select).toHaveValue(value);
 }
 
 export async function expectPermissionDenied(page: Page) {
@@ -599,14 +585,10 @@ export async function expectNoOverlappingLabels(
 }
 
 export async function fillGroupBy(page: Page, field: string) {
-  const select = page
-    .getByTestId("spectra-aggregation-group-by")
-    .locator("select");
+  const select = page.getByTestId("spectra-event-group-by").locator("select");
   await expect(select).toBeVisible({ timeout: 60_000 });
   await select.selectOption(field);
   await expect(select).toHaveValue(field);
-  // Re-apply See so the aggregate query picks up group_by (picker is pending until See).
-  await page.getByTestId("spectra-event-see").getByRole("button").click();
 }
 
 export const test = base;

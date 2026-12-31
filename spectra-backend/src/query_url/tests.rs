@@ -258,3 +258,19 @@ fn window_bounds_measure_back_from_now_happy_path() {
     };
     assert_eq!(range.bounds(now), (ts(1), ts(2)));
 }
+
+#[test]
+fn fifteen_minute_window_reads_and_writes_happy_path() {
+    let decoded = decode("/spectra/schema/checkout_event/explore?window=15m").unwrap();
+    assert_eq!(
+        decoded.link.window,
+        QueryWindow::Last(WindowPreset::Minutes15)
+    );
+    assert!(decoded.link.encode().contains("window=15m"));
+    assert_eq!(WindowPreset::from_secs(900), Some(WindowPreset::Minutes15));
+}
+
+#[test]
+fn unlisted_window_token_is_refused_sad_path() {
+    assert!(decode("/spectra/schema/checkout_event/explore?window=30m").is_err());
+}

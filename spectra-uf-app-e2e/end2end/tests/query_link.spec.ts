@@ -1,4 +1,12 @@
-import { test, expect, seedAuth, waitForHydrated, expectGridHasRows, selectEventView } from "./fixtures";
+import {
+  test,
+  expect,
+  seedAuth,
+  waitForHydrated,
+  expectGridHasRows,
+  selectEventView,
+  pickWindow,
+} from "./fixtures";
 
 const WARN_ROW = "Warn severity row";
 const TOOLTIP =
@@ -40,7 +48,7 @@ test.describe("pw-spectra-query-link", () => {
     await waitForHydrated(page);
     await expectGridHasRows(page, 1);
     const historyBefore = await page.evaluate(() => history.length);
-    await selectEventView(page, "Bar chart");
+    await selectEventView(page, "Bar");
     await expect(page).toHaveURL(/[?&]view=bar(&|$)/);
     await expect(page).toHaveURL(/[?&]window=1h(&|$)/);
     // Each change replaces the address instead of adding a history entry.
@@ -99,16 +107,11 @@ test.describe("pw-spectra-query-link", () => {
     await expect(page.getByTestId("spectra-metric-time-series-chart")).toBeVisible({
       timeout: 60_000,
     });
-    await expect(page.getByTestId("spectra-time-range-24h").getByRole("button")).toHaveClass(
-      /primary/,
-    );
-    await expect(page.getByTestId("spectra-time-range-1h").getByRole("button")).not.toHaveClass(
-      /primary/,
-    );
+    await expect(page.getByTestId("spectra-time-window").locator("select")).toHaveValue("24h");
     await expect(
       page.getByTestId("spectra-copy-query-link").getByRole("button", { name: "Copy link" }),
     ).toBeVisible();
-    await page.getByTestId("spectra-time-range-6h").getByRole("button").click();
+    await pickWindow(page, "6h");
     await expect(page).toHaveURL(/[?&]window=6h(&|$)/);
   });
 });

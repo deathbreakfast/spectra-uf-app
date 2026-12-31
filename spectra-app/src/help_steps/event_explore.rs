@@ -9,115 +9,72 @@ use super::help_stack;
 #[help_spotlight_step(
     route = "/spectra/schema/:name/explore",
     feature_highlight = "spectra-event-intro",
-    title = "Explore an event log",
+    title = "Explore an event table",
     order = 10
 )]
 #[component]
 pub fn SpectraEventIntroHelp() -> impl IntoView {
     help_stack(
         "help-step-spectra-event-intro",
-        "This page reads one event diary. Start from the event log, set filters and a time window, then See a chart without leaving the filter toolbar.",
+        "Every change applies at once. The address keeps the whole view, so Copy link sends exactly what you see.",
         None,
         &[],
     )
 }
 
-/// DateTime range picker.
+/// The shared window picker.
 #[help_spotlight_step(
     route = "/spectra/schema/:name/explore",
-    feature_highlight = "spectra-event-time-range",
-    title = "Pick a time window",
-    spotlight = "spectra-event-time-range",
+    feature_highlight = "spectra-event-window",
+    title = "Pick a window",
+    spotlight = "spectra-time-window",
     position = "bottom",
     order = 20
 )]
 #[component]
-pub fn SpectraEventTimeRangeHelp() -> impl IntoView {
+pub fn SpectraEventWindowHelp() -> impl IntoView {
     help_stack(
-        "help-step-spectra-event-time-range",
-        "Set the start and end with the datetime range picker. Queries reload for that window.",
+        "help-step-spectra-event-window",
+        "Presets end now. Custom range fixes a start and an end, and the link keeps them.",
         None,
-        &["Default is the last hour ending now (local wall clock)."],
+        &[],
     )
 }
 
-/// View picker + See.
+/// View tabs.
 #[help_spotlight_step(
     route = "/spectra/schema/:name/explore",
-    feature_highlight = "spectra-event-view-picker",
-    title = "Choose how to look",
-    spotlight = "spectra-event-view-picker",
+    feature_highlight = "spectra-event-view-tabs",
+    title = "Rows or a chart",
+    spotlight = "spectra-event-view-tabs",
     position = "bottom",
     order = 30
 )]
 #[component]
-pub fn SpectraEventViewPickerHelp() -> impl IntoView {
+pub fn SpectraEventViewTabsHelp() -> impl IntoView {
     help_stack(
-        "help-step-spectra-event-view-picker",
-        "Pick Event log, Time series, Bar, or Pie, then press See (or Show rows for the log).",
-        None,
-        &[
-            "Event log: table of individual rows",
-            "Time series: points over time",
-            "Bar chart: bars by group",
-            "Pie chart: slices by group",
-        ],
+        "help-step-spectra-event-view-tabs",
+        "Charts add Measure, and Bucket or Group by, beside the window.",
+        Some("Group by lists only this table's fields."),
+        &[],
     )
 }
 
-/// Measure select (charts).
+/// Typed filters.
 #[help_spotlight_step(
     route = "/spectra/schema/:name/explore",
-    feature_highlight = "spectra-aggregation-measure",
-    title = "Count or Sum",
-    spotlight = "spectra-aggregation-measure",
-    position = "top",
+    feature_highlight = "spectra-event-filters",
+    title = "Filters",
+    spotlight = "spectra-event-filters",
+    position = "bottom",
     order = 40
 )]
 #[component]
-pub fn SpectraAggregationMeasureHelp() -> impl IntoView {
+pub fn SpectraEventFiltersHelp() -> impl IntoView {
     help_stack(
-        "help-step-spectra-aggregation-measure",
-        "When you pick a chart view (not Event log), choose Count or Sum for the aggregate.",
-        Some("On Event log this control stays empty—switch to a chart to use it."),
-        &[],
-    )
-}
-
-/// Time bucket input.
-#[help_spotlight_step(
-    route = "/spectra/schema/:name/explore",
-    feature_highlight = "spectra-aggregation-bucket",
-    title = "Time bucket",
-    spotlight = "spectra-aggregation-bucket",
-    position = "top",
-    order = 50
-)]
-#[component]
-pub fn SpectraAggregationBucketHelp() -> impl IntoView {
-    help_stack(
-        "help-step-spectra-aggregation-bucket",
-        "On Time series, set how many seconds each point covers.",
-        Some("Leave Event log or pie/bar views alone—this field only applies to time series."),
-        &[],
-    )
-}
-
-/// Group-by field.
-#[help_spotlight_step(
-    route = "/spectra/schema/:name/explore",
-    feature_highlight = "spectra-aggregation-group-by",
-    title = "Group by field",
-    spotlight = "spectra-aggregation-group-by",
-    position = "top",
-    order = 60
-)]
-#[component]
-pub fn SpectraAggregationGroupByHelp() -> impl IntoView {
-    help_stack(
-        "help-step-spectra-aggregation-group-by",
-        "On Pie or Bar charts, pick a schema field to split slices or bars.",
-        Some("Other views clear this so leftover group-by cannot empty a time series."),
+        "help-step-spectra-event-filters",
+        "Filters keep their type: numbers compare, text matches. Personal fields filter only on whether they're set.",
+        None,
         &[],
     )
 }
@@ -126,17 +83,17 @@ pub fn SpectraAggregationGroupByHelp() -> impl IntoView {
 #[help_spotlight_step(
     route = "/spectra/schema/:name/explore",
     feature_highlight = "spectra-event-viewport",
-    title = "Results",
+    title = "Masked values",
     spotlight = "spectra-event-explore-viewport",
     position = "top",
-    order = 70
+    order = 50
 )]
 #[component]
 pub fn SpectraEventViewportHelp() -> impl IntoView {
     help_stack(
         "help-step-spectra-event-viewport",
-        "Event log shows a sortable table. Chart views keep the table toolbar (search, Filters, Columns, export) and draw the chart under it.",
-        Some("Header filters and the Filters panel share one model that re-queries rows and aggregates."),
+        "*** marks a personal field, not missing data.",
+        Some("Charts grouped by one use stand-ins that reset with each query."),
         &[],
     )
 }
@@ -148,7 +105,7 @@ pub fn SpectraEventViewportHelp() -> impl IntoView {
     title = "Finding your way",
     spotlight = "spectra-nav",
     position = "right",
-    order = 80
+    order = 60
 )]
 #[component]
 pub fn SpectraEventNavHelp() -> impl IntoView {

@@ -3,7 +3,7 @@ use leptos::prelude::*;
 use orbital::components::EmptyState;
 use orbital::primitives::{MessageBar, MessageBarIntent};
 use spectra_backend::query_url::resolve;
-use spectra_backend::{QueryBucket, QueryLink, QueryWindow, WindowPreset};
+use spectra_backend::{QueryBucket, QueryLink};
 use spectra_core::MetricsQuery;
 
 use crate::components::charts::{MetricStatCardRow, MetricTimeSeriesChart};
@@ -110,20 +110,19 @@ pub fn MetricExplorePanel(
     view! {
         <div style="display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; gap: 0;">
             <MetricExploreTitle metric_name=Signal::derive(move || metric_name.get()) />
-            <MetricToolbar
-                // A fixed from/to range matches no preset, so none is highlighted.
-                range_secs=Signal::derive(move || match window.get() {
-                    QueryWindow::Last(preset) => preset.secs(),
-                    QueryWindow::Range { .. } => 0,
-                })
-                on_range=Callback::new(move |secs| {
-                    if let Some(preset) = WindowPreset::from_secs(secs) {
-                        link.update(|l| l.window = QueryWindow::Last(preset));
-                    }
-                })
-                on_refresh=Callback::new(move |()| query_res.refetch())
-                last_refreshed=Signal::derive(move || last_refreshed.get())
-            />
+            {move || {
+                // Rebuild the window picker only when the URL changes from outside.
+                link.seed_rev.track();
+                let window = query.with_untracked(|q| q.window);
+                view! {
+                    <MetricToolbar
+                        link=link
+                        window=window
+                        on_refresh=Callback::new(move |()| query_res.refetch())
+                        last_refreshed=Signal::derive(move || last_refreshed.get())
+                    />
+                }
+            }}
             <Transition fallback=|| ()>{notices}</Transition>
             <Transition fallback=ChartSkeleton>
                 {move || match query_res.get() {

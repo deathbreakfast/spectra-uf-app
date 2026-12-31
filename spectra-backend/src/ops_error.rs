@@ -34,6 +34,12 @@ pub enum SpectraOpsError {
     QueryFailed(String),
     /// Higgs or Valence context could not be resolved.
     ContextResolution(String),
+    /// A filter tested a personal field's value; personal fields filter only on whether
+    /// they're set.
+    PersonalValueFilter {
+        /// The personal field.
+        field: String,
+    },
 }
 
 impl std::fmt::Display for SpectraOpsError {
@@ -47,6 +53,10 @@ impl std::fmt::Display for SpectraOpsError {
             Self::Validation(err) => write!(f, "{err}"),
             Self::BackendNotInstalled => write!(f, "{BACKEND_NOT_INSTALLED_MESSAGE}"),
             Self::QueryFailed(msg) | Self::ContextResolution(msg) => f.write_str(msg),
+            Self::PersonalValueFilter { field } => write!(
+                f,
+                "{field} is personal, so it can only be filtered on whether it is set"
+            ),
         }
     }
 }
@@ -104,5 +114,15 @@ mod tests {
             "error running server function: {PERMISSION_DENIED_PREFIX} `spectra.query.t` is required"
         );
         assert!(is_permission_denied_message(&wrapped));
+    }
+
+    #[test]
+    fn personal_value_filter_names_the_field_and_is_not_a_denial_sad_path() {
+        let err = SpectraOpsError::PersonalValueFilter {
+            field: "customer_email".into(),
+        };
+        let text = err.to_string();
+        assert!(text.starts_with("customer_email is personal"), "{text}");
+        assert!(!is_permission_denied_message(&text));
     }
 }

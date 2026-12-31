@@ -340,37 +340,43 @@ fn index_pages_testid_and_list_bindings_happy_path() {
 }
 
 #[test]
-fn explore_toolbar_refresh_and_view_select_happy_path() {
+fn explore_toolbars_share_the_window_picker_happy_path() {
     let metric_toolbar = read_app("pages/metric_explore/components/metric_toolbar.rs");
     assert!(
         metric_toolbar.contains("Refresh Data") && metric_toolbar.contains("spectra-refresh-data"),
-        "metric toolbar must expose Refresh Data next to the time range"
+        "metric toolbar must expose Refresh Data next to the window"
     );
-    assert!(
-        metric_toolbar.contains("TimeRangePicker"),
-        "metric toolbar must keep TimeRangePicker sibling for Refresh"
-    );
-
     let event_toolbar = read_app("pages/event_explore/components/event_toolbar.rs");
-    assert!(
-        event_toolbar.contains("Refresh Data") && event_toolbar.contains("spectra-refresh-data"),
-        "event toolbar must expose Refresh Data"
-    );
+    for toolbar in [&metric_toolbar, &event_toolbar] {
+        assert!(
+            toolbar.contains("TimeWindowPicker"),
+            "both explorers must use the shared TimeWindowPicker"
+        );
+    }
 
-    let view_picker = read_app("components/query/event_view_picker.rs");
+    let picker = read_app("components/query/time_window_picker.rs");
     assert!(
-        view_picker.contains("Select") && view_picker.contains("EventExploreView"),
-        "EventViewPicker must be an Orbital Select bound to EventExploreView"
+        picker.contains("Select") && picker.contains("DateTimeRangePicker"),
+        "TimeWindowPicker must offer presets in a Select and a custom from/to range"
     );
+    assert!(
+        picker.contains("link.update"),
+        "TimeWindowPicker must write the window to the URL"
+    );
+}
 
-    let time_range = read_app("components/query/time_range_picker.rs");
+#[test]
+fn event_toolbar_applies_changes_at_once_sad_path() {
+    let event_toolbar = read_app("pages/event_explore/components/event_toolbar.rs");
+    for gone in ["\"See\"", "Show rows", "spectra-event-see"] {
+        assert!(
+            !event_toolbar.contains(gone),
+            "every event explorer change applies at once; `{gone}` came back"
+        );
+    }
     assert!(
-        !time_range.contains("let _ = selected_secs"),
-        "TimeRangePicker must use selected_secs for Primary appearance"
-    );
-    assert!(
-        time_range.contains("ButtonAppearance::Primary"),
-        "TimeRangePicker must mark the selected preset Primary"
+        event_toolbar.contains("TabList") && event_toolbar.contains("AddFilter"),
+        "event toolbar must keep the view TabList and Add filter"
     );
 }
 

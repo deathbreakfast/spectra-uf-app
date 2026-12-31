@@ -102,18 +102,23 @@
 //!
 //! ## Explore events
 //!
-//! Event explore pages start on a paginated event log with `DataTable` search / Filters /
-//! Columns / export. [`EventExplorePage`] calls [`query_events`] for rows and
-//! [`query_event_aggregate`] after **See** for time-series or grouped charts. Operators pick
-//! an [`spectra_core::EventExploreView`] (event log, time series, bar, pie), set the Orbital
-//! datetime range, and apply column filters that re-query both rows and aggregates. Bar and
-//! pie views need a **group-by** field Select before slices render. Use this route when
-//! operators audit recent rows or bucketed counts for a schema-backed event table.
+//! [`EventExplorePage`] puts one toolbar across the top: the window (a preset that ends now,
+//! or a custom range), view tabs (Rows, Time series, Bar, Pie, Table), the controls the
+//! view uses (Measure, Bucket, Group by) and the filters as tags with **Add filter**. Every
+//! change applies at once and rewrites the URL, so the address is always a link to the view.
+//! Rows come from [`query_events`]; chart views call [`query_event_aggregate`] and draw the
+//! chart without the grid. Use this route when operators audit recent rows or bucketed
+//! counts for a schema-backed event table.
 //!
-//! The event log pages on the server, 50 rows at a time. Sort, column filters, and quick
-//! search go into each page request, and the footer total is the backend's count of matching
-//! rows. The home dashboard's 24h tile sums that count over every registered event table
-//! the operator may query.
+//! Add filter offers comparisons that fit the field's type, from [`get_explore_fields`].
+//! Personal fields show as `***`, filter only on whether they're set (the server refuses a
+//! value filter on one), and a chart grouped by one shows stand-in labels such as
+//! "Customer 1" in place of the stored values.
+//!
+//! Rows page on the server, 50 at a time. Sort and the explorer's filters go into each page
+//! request, and the footer total is the backend's count of matching rows. The grid keeps
+//! Columns and Export. The home dashboard's 24h tile sums that count over every registered
+//! event table the operator may query.
 //!
 //! **Prerequisites:** Routes mounted; `QueryTable` plus per-table Gauge `spectra.query.{table}`
 //! via [`require_spectra_query`]; table names must pass `spectra_backend::validate_spectra_query_name`.
@@ -209,7 +214,7 @@
 //! | `/spectra/dashboards/:id/edit` | [`DashboardEditPage`] | [`server::get_dashboard_view`], [`server::save_dashboard`], [`server::list_versions`] |
 //! | `/spectra/schema` | [`SchemaIndexPage`] | [`list_schema_metadata`] |
 //! | `/spectra/schema/:name` | [`SchemaDetailPage`] | [`get_schema_metadata`] |
-//! | `/spectra/schema/:name/explore` | [`EventExplorePage`] | [`query_events`], [`query_event_aggregate`] |
+//! | `/spectra/schema/:name/explore` | [`EventExplorePage`] | [`query_events`], [`query_event_aggregate`], [`get_explore_fields`] |
 //! | `/spectra/metric/:name/explore` | [`MetricExplorePage`] | [`query_metrics`] |
 //!
 //! ## Examples
@@ -326,9 +331,10 @@ pub use pages::{
 #[cfg(feature = "ssr")]
 pub use server::ensure_table_query_permissions;
 pub use server::{
-    get_callsite_graph, get_schema_metadata, get_spectra_dashboard_summary, list_schema_metadata,
-    query_event_aggregate, query_events, query_metrics, require_spectra_query,
-    server_fn_is_permission_denied, SpectraDashboardSummary, SPECTRA_QUERY_PERMISSION,
+    get_callsite_graph, get_explore_fields, get_schema_metadata, get_spectra_dashboard_summary,
+    list_schema_metadata, query_event_aggregate, query_events, query_metrics,
+    require_spectra_query, server_fn_is_permission_denied, SpectraDashboardSummary,
+    SPECTRA_QUERY_PERMISSION,
 };
 
 uf_app! {

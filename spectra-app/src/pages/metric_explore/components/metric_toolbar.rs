@@ -2,16 +2,17 @@ use chrono::{DateTime, Utc};
 use leptos::prelude::*;
 use orbital::components::{Caption1, Title3};
 use orbital::primitives::{Button, ButtonAppearance, Flex, FlexAlign, FlexGap};
+use spectra_backend::QueryWindow;
 
-use crate::components::query::{CopyQueryLink, QueryToolbarMaterial, TimeRangePicker};
+use crate::components::query::{CopyQueryLink, QueryToolbarMaterial, TimeWindowPicker};
+use crate::explore_time::ExploreLinkState;
 
 #[component]
 pub fn MetricToolbar(
-    /// Reactive signal for the range secs.
-    #[prop(into)]
-    range_secs: Signal<i64>,
-    /// Callback invoked when range occurs.
-    on_range: Callback<i64>,
+    /// URL state the window writes to.
+    link: ExploreLinkState,
+    /// Window the picker starts from.
+    window: QueryWindow,
     /// Callback invoked when the operator requests a refresh.
     on_refresh: Callback<()>,
     /// Last successful refresh time (UTC), when known.
@@ -20,9 +21,9 @@ pub fn MetricToolbar(
 ) -> impl IntoView {
     view! {
         <QueryToolbarMaterial>
-            <Flex>
+            <Flex align=FlexAlign::End>
                 <div id="spectra-metric-time-range">
-                    <TimeRangePicker selected_secs=range_secs on_change=on_range />
+                    <TimeWindowPicker link=link seed=window />
                 </div>
                 <span data-testid="spectra-refresh-data">
                     <Button appearance=ButtonAppearance::Secondary on:click=move |_| on_refresh.run(())>

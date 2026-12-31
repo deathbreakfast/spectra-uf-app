@@ -1,24 +1,51 @@
-//! Map Orbital `DataTable` filter models onto Spectra [`GridFilterModel`].
+//! Map query-link filters and server-paging filter queries onto Spectra [`GridFilterModel`].
 
-use orbital_datatable::{DataTableFilter, DataValue, FilterLogic, FilterOperator, FilterRule};
+use orbital_datatable::{DataValue, FilterOperator};
 use orbital_paging::{FilterLogicWire, FilterQuery};
 use serde_json::json;
+use spectra_backend::{FilterOp, LinkFilter};
 use spectra_core::{GridFilterItem, GridFilterModel, GridFilterOperator, GridLogicOperator};
 
-/// Convert a `DataTable` filter into a Spectra grid filter (structured items only).
+/// Spectra grid filter items for a query link's filters, all of which must match.
+///
+/// Ordered comparisons send a number when the value reads as one, since remote backends
+/// compare those numerically; presence tests send no value.
 #[must_use]
-pub fn data_table_filter_to_grid(filter: &DataTableFilter) -> GridFilterModel {
+pub fn link_filters_to_grid(filters: &[LinkFilter]) -> GridFilterModel {
     GridFilterModel {
-        items: filter
-            .items
-            .iter()
-            .filter_map(filter_rule_to_grid_item)
-            .collect(),
-        logic_operator: match filter.logic {
-            FilterLogic::And => GridLogicOperator::And,
-            FilterLogic::Or => GridLogicOperator::Or,
-        },
+        items: filters.iter().map(link_filter_to_grid_item).collect(),
+        logic_operator: GridLogicOperator::And,
         quick_filter_values: Vec::new(),
+    }
+}
+
+fn link_filter_to_grid_item(filter: &LinkFilter) -> GridFilterItem {
+    let operator = match filter.op {
+        FilterOp::Eq => GridFilterOperator::Equals,
+        FilterOp::Ne => GridFilterOperator::DoesNotEqual,
+        FilterOp::Contains => GridFilterOperator::Contains,
+        FilterOp::Gt => GridFilterOperator::GreaterThan,
+        FilterOp::Lt => GridFilterOperator::LessThan,
+        FilterOp::Ge => GridFilterOperator::GreaterThanOrEqual,
+        FilterOp::Le => GridFilterOperator::LessThanOrEqual,
+        FilterOp::Starts => GridFilterOperator::StartsWith,
+        FilterOp::Ends => GridFilterOperator::EndsWith,
+        FilterOp::Empty => GridFilterOperator::IsEmpty,
+        FilterOp::NotEmpty => GridFilterOperator::IsNotEmpty,
+    };
+    let value = match filter.op {
+        FilterOp::Empty | FilterOp::NotEmpty => json!(null),
+        FilterOp::Gt | FilterOp::Lt | FilterOp::Ge | FilterOp::Le => filter
+            .value
+            .trim()
+            .parse::<f64>()
+            .map_or_else(|_| json!(filter.value), |n| json!(n)),
+        _ => json!(filter.value),
+    };
+    GridFilterItem {
+        field: filter.field.clone(),
+        operator,
+        value,
     }
 }
 
@@ -68,16 +95,6 @@ fn operator_from_wire(value: &str) -> Option<FilterOperator> {
     })
 }
 
-fn filter_rule_to_grid_item(rule: &FilterRule) -> Option<GridFilterItem> {
-    let operator = map_operator(rule.operator)?;
-    let value = data_value_to_json(&rule.value);
-    Some(GridFilterItem {
-        field: rule.field.clone(),
-        operator,
-        value,
-    })
-}
-
 const fn map_operator(op: FilterOperator) -> Option<GridFilterOperator> {
     Some(match op {
         FilterOperator::Equals | FilterOperator::Is => GridFilterOperator::Equals,
@@ -110,24 +127,46 @@ fn data_value_to_json(value: &DataValue) -> serde_json::Value {
 mod tests {
     use super::*;
 
+    fn link(field: &str, op: FilterOp, value: &str) -> LinkFilter {
+        LinkFilter {
+            field: field.into(),
+            op,
+            value: value.into(),
+        }
+    }
+
     #[test]
-    fn maps_contains_rule_happy_path() {
-        let filter = DataTableFilter {
-            items: vec![FilterRule {
-                field: "permission_name".into(),
-                operator: FilterOperator::Contains,
-                value: DataValue::Text("read".into()),
-            }],
-            logic: FilterLogic::And,
-        };
-        let grid = data_table_filter_to_grid(&filter);
-        assert_eq!(grid.items.len(), 1);
-        assert_eq!(grid.items[0].field, "permission_name");
+    fn link_filters_map_every_operator_happy_path() {
+        let grid = link_filters_to_grid(
+            &FilterOp::ALL
+                .into_iter()
+                .map(|op| link("status", op, "failed"))
+                .collect::<Vec<_>>(),
+        );
+        assert_eq!(grid.items.len(), FilterOp::ALL.len());
+        assert!(matches!(grid.logic_operator, GridLogicOperator::And));
+        assert!(matches!(grid.items[0].operator, GridFilterOperator::Equals));
+        assert_eq!(grid.items[0].value, json!("failed"));
+    }
+
+    #[test]
+    fn ordered_filters_send_numbers_and_presence_sends_nothing_happy_path() {
+        let grid = link_filters_to_grid(&[
+            link("amount_cents", FilterOp::Gt, " 20000 "),
+            link("customer_email", FilterOp::NotEmpty, ""),
+        ]);
+        assert_eq!(grid.items[0].value, json!(20000.0));
         assert!(matches!(
-            grid.items[0].operator,
-            GridFilterOperator::Contains
+            grid.items[1].operator,
+            GridFilterOperator::IsNotEmpty
         ));
-        assert_eq!(grid.items[0].value, json!("read"));
+        assert_eq!(grid.items[1].value, json!(null));
+    }
+
+    #[test]
+    fn ordered_filter_on_text_keeps_the_text_sad_path() {
+        let grid = link_filters_to_grid(&[link("region", FilterOp::Lt, "m")]);
+        assert_eq!(grid.items[0].value, json!("m"));
     }
 
     #[test]
@@ -159,16 +198,5 @@ mod tests {
             logic: FilterLogicWire::And,
         };
         assert_eq!(filter_query_to_grid(&query).items.len(), 0);
-    }
-
-    #[test]
-    fn maps_or_logic_sad_path_empty_items() {
-        let filter = DataTableFilter {
-            items: vec![],
-            logic: FilterLogic::Or,
-        };
-        let grid = data_table_filter_to_grid(&filter);
-        assert!(grid.items.is_empty());
-        assert!(matches!(grid.logic_operator, GridLogicOperator::Or));
     }
 }
