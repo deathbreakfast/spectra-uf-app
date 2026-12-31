@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { test, expect, seedAuth, waitForHydrated, expandShellNav } from "./fixtures";
 
 const BUILTIN = "photon-throughput";
+const BUILTIN_TITLE = "Photon throughput";
 const EVENT_PERMISSION = "spectra.query.platform_smoke_event";
 
 async function openList(page: Page) {
@@ -48,9 +49,14 @@ test.describe("pw-spectra-dashboards", () => {
     await expect(page.getByTestId("spectra-dashboards-empty-shared")).toBeVisible();
 
     await page.getByTestId("spectra-dashboards-tab-all").click();
+    // Other specs leave many dashboards behind, so find each row by name rather than
+    // expecting it on the unfiltered list's first page.
+    const search = page.getByTestId("spectra-dashboards-search").locator("input");
+    await search.fill(BUILTIN_TITLE);
     const builtinRow = page.getByTestId(`spectra-dashboard-row-${BUILTIN}`);
     await expect(builtinRow).toBeVisible();
     await expect(page.getByTestId("spectra-dashboard-builtin-badge").first()).toBeVisible();
+    await search.fill("Checkout health");
     await expect(page.getByTestId(`spectra-dashboard-row-${checkout}`)).toBeVisible();
     // Switching tabs keeps the page mounted.
     await expectSameNode(page, "spectra-dashboards-page");
@@ -75,6 +81,11 @@ test.describe("pw-spectra-dashboards", () => {
     await expect(empty).toBeVisible();
     await empty.getByRole("button", { name: "Clear search" }).click();
     await expect(search).toHaveValue("");
+    // Clearing brings the list back. The built-in may sit past the first page when other
+    // specs have made many dashboards, so search for it by name.
+    await expect(empty).toHaveCount(0);
+    await expect(page.getByRole("row").nth(1)).toBeVisible();
+    await search.fill(BUILTIN_TITLE);
     await expect(page.getByTestId(`spectra-dashboard-row-${BUILTIN}`)).toBeVisible();
   });
 
