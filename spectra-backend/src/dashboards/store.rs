@@ -254,8 +254,8 @@ pub async fn list(
                 .map(|d| d.summary(favourites.contains(&d.id))),
         );
     }
-    let mut owned = Vec::new();
-    let mut others = Vec::new();
+    let mut owned_rows = Vec::new();
+    let mut shared_rows = Vec::new();
     for row in &rows {
         let owner = record_bare_id(row.owner());
         // The query already leaves out your own rows for Shared; this is a cheap backstop.
@@ -263,24 +263,24 @@ pub async fn list(
             let dashboard = row_to_dashboard(row)?;
             let summary = dashboard.summary(favourites.contains(&dashboard.id));
             if owner == me {
-                owned.push(summary);
+                owned_rows.push(summary);
             } else {
-                others.push(summary);
+                shared_rows.push(summary);
             }
         }
     }
     // Viewers include editors, so the View grant alone names everyone. One Gauge read per
     // owned dashboard, all at once.
     let grants = try_join_all(
-        owned
+        owned_rows
             .iter()
             .map(|summary| granted(v, &summary.id, ResourceAction::View)),
     )
     .await?;
-    for (summary, shared_with) in owned.iter_mut().zip(grants) {
+    for (summary, shared_with) in owned_rows.iter_mut().zip(grants) {
         summary.shared_with = shared_with.into_iter().collect();
     }
-    let mut saved: Vec<DashboardSummary> = owned.into_iter().chain(others).collect();
+    let mut saved: Vec<DashboardSummary> = owned_rows.into_iter().chain(shared_rows).collect();
     let people: Vec<Principal> = saved
         .iter()
         .flat_map(|summary| {
