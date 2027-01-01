@@ -179,14 +179,18 @@ pub async fn get_explore_fields(
     Ok(spectra_backend::explore_fields(&table).unwrap_or_default())
 }
 
-/// Refuses a filter that tests a personal field's value: personal fields filter only on
-/// whether they're set, so their stored values can't be probed one guess at a time.
+/// Refuses a filter that tests a personal field's value, and a text search on a table with
+/// personal fields: personal fields filter only on whether they're set, so their stored
+/// values can't be probed one guess at a time.
 #[cfg(feature = "ssr")]
 fn refuse_personal_value_filters(
     table: &str,
     filter: &spectra_core::GridFilterModel,
 ) -> Result<(), ServerFnError> {
     let personal = spectra_backend::dashboards::view::pii_fields(table);
+    if spectra_backend::personal_quick_search(filter, &personal) {
+        return Err(to_server_fn_error(SpectraOpsError::PersonalQuickSearch));
+    }
     spectra_backend::personal_value_filter(filter, &personal).map_or(Ok(()), |field| {
         Err(to_server_fn_error(SpectraOpsError::PersonalValueFilter {
             field,

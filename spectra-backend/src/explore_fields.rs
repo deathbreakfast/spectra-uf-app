@@ -98,6 +98,18 @@ pub fn personal_value_filter(
         .map(|item| item.field.clone())
 }
 
+/// Whether `filter` asks for a text search on a table with personal fields.
+///
+/// Quick search matches against the whole row, personal values included, so its match counts would
+/// let a caller probe those values one guess at a time.
+pub fn personal_quick_search(filter: &GridFilterModel, personal: &BTreeSet<String>) -> bool {
+    !personal.is_empty()
+        && filter
+            .quick_filter_values
+            .iter()
+            .any(|value| !value.trim().is_empty())
+}
+
 /// Replaces the values of personal group fields in `result` with stand-in labels
 /// ("Customer 1", "Customer 2"), numbered by a hash salted with `salt`. Returns the fields
 /// that were replaced.
@@ -220,6 +232,29 @@ mod tests {
             personal_value_filter(&filter, &personal()).as_deref(),
             Some("customer_email")
         );
+    }
+
+    #[test]
+    fn quick_search_without_personal_fields_passes_happy_path() {
+        let filter = GridFilterModel {
+            quick_filter_values: vec!["disk".into()],
+            ..GridFilterModel::default()
+        };
+        assert!(!personal_quick_search(&filter, &BTreeSet::new()));
+        let blank = GridFilterModel {
+            quick_filter_values: vec![" ".into()],
+            ..GridFilterModel::default()
+        };
+        assert!(!personal_quick_search(&blank, &personal()));
+    }
+
+    #[test]
+    fn quick_search_on_table_with_personal_fields_is_found_sad_path() {
+        let filter = GridFilterModel {
+            quick_filter_values: vec!["ines@example".into()],
+            ..GridFilterModel::default()
+        };
+        assert!(personal_quick_search(&filter, &personal()));
     }
 
     fn spec(group: Option<&str>, rows: &[&str], pivot: Option<&str>) -> EventAggregationSpec {

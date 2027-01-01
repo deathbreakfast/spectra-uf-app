@@ -40,6 +40,9 @@ pub enum SpectraOpsError {
         /// The personal field.
         field: String,
     },
+    /// A text search on a table with personal fields; it matches the whole row, personal
+    /// values included.
+    PersonalQuickSearch,
 }
 
 impl std::fmt::Display for SpectraOpsError {
@@ -56,6 +59,9 @@ impl std::fmt::Display for SpectraOpsError {
             Self::PersonalValueFilter { field } => write!(
                 f,
                 "{field} is personal, so it can only be filtered on whether it is set"
+            ),
+            Self::PersonalQuickSearch => f.write_str(
+                "This table has personal fields, so it can't be searched by text; add a filter on a field instead",
             ),
         }
     }
@@ -94,6 +100,13 @@ mod tests {
         let msg = err.to_string();
         assert!(is_permission_denied_message(&msg));
         assert!(msg.contains("spectra.query.ops.events"));
+    }
+
+    #[test]
+    fn personal_quick_search_is_not_a_denial_sad_path() {
+        let text = SpectraOpsError::PersonalQuickSearch.to_string();
+        assert!(text.contains("can't be searched by text"), "{text}");
+        assert!(!is_permission_denied_message(&text));
     }
 
     #[test]

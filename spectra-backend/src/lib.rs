@@ -157,7 +157,8 @@ pub use dashboard_presets::{
     spectra_dashboard_path, DashboardPanel, DashboardPreset,
 };
 pub use explore_fields::{
-    explore_fields, personal_value_filter, stand_in_aggregate, ExploreField, FieldKind,
+    explore_fields, personal_quick_search, personal_value_filter, stand_in_aggregate, ExploreField,
+    FieldKind,
 };
 mod ops_error;
 pub use ops_error::{
