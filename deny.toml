@@ -45,6 +45,8 @@ highlight = "all"
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-git = [
+    # Temporary: the Spectra branch behind the [patch] in Cargo.toml; remove with it.
+    "https://github.com/deathbreakfast/spectra",
     "https://github.com/unified-field-dev/boson",
     "https://github.com/unified-field-dev/boson-valence-identity",
     "https://github.com/unified-field-dev/chronon",

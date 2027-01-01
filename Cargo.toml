@@ -177,3 +177,8 @@ orbital-tree = { git = "https://github.com/unified-field-dev/orbital", branch = 
 orbital-scheduler = { git = "https://github.com/unified-field-dev/orbital", branch = "main" }
 orbital-date-pickers = { git = "https://github.com/unified-field-dev/orbital", branch = "main" }
 
+
+# Until the Spectra change adding MetricsQuery::aggregation merges.
+[patch."https://github.com/unified-field-dev/Spectra"]
+uf-spectra-core = { git = "https://github.com/deathbreakfast/spectra", branch = "agent/spectra-uf-a-fub-73ce" }
+uf-spectra = { git = "https://github.com/deathbreakfast/spectra", branch = "agent/spectra-uf-a-fub-73ce" }

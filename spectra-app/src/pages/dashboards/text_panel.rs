@@ -90,7 +90,11 @@ pub(super) fn TextPanelDrawer(
                 </Field>
                 <Field label="Text (Markdown)" required=true>
                     <div data-testid="spectra-edit-text-markdown">
-                        <MarkdownEditor value=markdown aria_label="Text (Markdown)".to_string() />
+                        <MarkdownEditor
+                            value=markdown
+                            aria_label="Text (Markdown)".to_string()
+                            auto_grow=true
+                        />
                     </div>
                 </Field>
             </Flex>
