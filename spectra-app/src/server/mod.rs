@@ -38,6 +38,7 @@ pub use spectra_backend::{
     validate_spectra_query_name, CallsiteGraph, EmitSite, SpectraOpsError,
     MAX_SPECTRA_QUERY_NAME_CHARS,
 };
+pub use spectra_backend::{ExploreField, FieldKind};
 
 mod callsite_graph;
 mod dashboard;
@@ -124,6 +125,7 @@ pub async fn query_events(
     require_spectra_query(&query.table)
         .await
         .map_err(to_server_fn_error)?;
+    refuse_personal_value_filters(&query.table, &query.filter)?;
     let router = spectra_core::SpectraRouter::try_global()
         .ok_or_else(|| to_server_fn_error(SpectraOpsError::BackendNotInstalled))?;
     execute_event_query(&router, &query)
@@ -142,9 +144,56 @@ pub async fn query_event_aggregate(
     require_spectra_query(&request.table)
         .await
         .map_err(to_server_fn_error)?;
+    refuse_personal_value_filters(&request.table, &request.filter)?;
     let router = spectra_core::SpectraRouter::try_global()
         .ok_or_else(|| to_server_fn_error(SpectraOpsError::BackendNotInstalled))?;
-    execute_event_aggregate(&router, &request)
+    let mut result = execute_event_aggregate(&router, &request)
         .await
-        .map_err(|e| to_server_fn_error(SpectraOpsError::QueryFailed(e.to_string())))
+        .map_err(|e| to_server_fn_error(SpectraOpsError::QueryFailed(e.to_string())))?;
+    // Groups of a personal field leave the server as stand-ins. A fresh salt per query
+    // keeps the numbering stable within one result and unrelated across results.
+    let salt = format!(
+        "{}/{}",
+        request.table,
+        chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
+    );
+    spectra_backend::stand_in_aggregate(
+        &mut result,
+        &request.aggregation,
+        &spectra_backend::dashboards::view::pii_fields(&request.table),
+        &salt,
+    );
+    Ok(result)
+}
+
+/// The fields of an event table with their type and whether they're personal, for the
+/// explorer's Group by and Add filter. Empty when the schema isn't registered here.
+#[uf_product_macros::server(permission = "QueryTable")]
+pub async fn get_explore_fields(
+    /// Event table name.
+    table: String,
+) -> Result<Vec<ExploreField>, ServerFnError> {
+    let ctx = higgs::Higgs::from_request().await?;
+    require_session(&ctx)?;
+    validate_spectra_query_name(&table).map_err(|e| to_server_fn_error(e.into()))?;
+    Ok(spectra_backend::explore_fields(&table).unwrap_or_default())
+}
+
+/// Refuses a filter that tests a personal field's value, and a text search on a table with
+/// personal fields: personal fields filter only on whether they're set, so their stored
+/// values can't be probed one guess at a time.
+#[cfg(feature = "ssr")]
+fn refuse_personal_value_filters(
+    table: &str,
+    filter: &spectra_core::GridFilterModel,
+) -> Result<(), ServerFnError> {
+    let personal = spectra_backend::dashboards::view::pii_fields(table);
+    if spectra_backend::personal_quick_search(filter, &personal) {
+        return Err(to_server_fn_error(SpectraOpsError::PersonalQuickSearch));
+    }
+    spectra_backend::personal_value_filter(filter, &personal).map_or(Ok(()), |field| {
+        Err(to_server_fn_error(SpectraOpsError::PersonalValueFilter {
+            field,
+        }))
+    })
 }

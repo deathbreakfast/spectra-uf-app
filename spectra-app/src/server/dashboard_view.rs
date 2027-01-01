@@ -390,28 +390,7 @@ struct SchemaInfo {
 /// Whether a schema field's Rust type is a number.
 #[cfg_attr(not(feature = "ssr"), allow(dead_code))]
 fn is_numeric_type(rust_type: &str) -> bool {
-    let inner = rust_type
-        .trim()
-        .strip_prefix("Option<")
-        .and_then(|t| t.strip_suffix('>'))
-        .unwrap_or(rust_type)
-        .trim();
-    matches!(
-        inner,
-        "i8" | "i16"
-            | "i32"
-            | "i64"
-            | "i128"
-            | "isize"
-            | "u8"
-            | "u16"
-            | "u32"
-            | "u64"
-            | "u128"
-            | "usize"
-            | "f32"
-            | "f64"
-    )
+    spectra_backend::FieldKind::of_rust_type(rust_type) == spectra_backend::FieldKind::Number
 }
 
 /// The sources `can_read` allows, and the detail for `name`. An unreadable source is left

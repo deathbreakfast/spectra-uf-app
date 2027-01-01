@@ -21,9 +21,11 @@ impl QuerySource {
     }
 }
 
-/// Relative window presets: the last 1h, 6h, 24h or 7d.
+/// Relative window presets: the last 15m, 1h, 6h, 24h or 7d.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowPreset {
+    /// Last 15 minutes.
+    Minutes15,
     /// Last hour.
     Hour1,
     /// Last six hours.
@@ -36,12 +38,19 @@ pub enum WindowPreset {
 
 impl WindowPreset {
     /// Every preset, shortest first.
-    pub const ALL: [Self; 4] = [Self::Hour1, Self::Hours6, Self::Hours24, Self::Days7];
+    pub const ALL: [Self; 5] = [
+        Self::Minutes15,
+        Self::Hour1,
+        Self::Hours6,
+        Self::Hours24,
+        Self::Days7,
+    ];
 
-    /// URL token (`1h`, `6h`, `24h`, `7d`).
+    /// URL token (`15m`, `1h`, `6h`, `24h`, `7d`).
     #[must_use]
     pub const fn token(self) -> &'static str {
         match self {
+            Self::Minutes15 => "15m",
             Self::Hour1 => "1h",
             Self::Hours6 => "6h",
             Self::Hours24 => "24h",
@@ -53,6 +62,7 @@ impl WindowPreset {
     #[must_use]
     pub const fn secs(self) -> i64 {
         match self {
+            Self::Minutes15 => 900,
             Self::Hour1 => 3_600,
             Self::Hours6 => 6 * 3_600,
             Self::Hours24 => 24 * 3_600,

@@ -1,15 +1,8 @@
 use std::collections::HashMap;
 
-use orbital_datatable::{DataTableColumnDef, DataTableRowModel};
+use orbital_datatable::DataTableRowModel;
 use serde_json::Value;
 use spectra_core::{EventGridRow, GridColumnDto};
-
-pub fn to_column_defs(columns: &[GridColumnDto]) -> Vec<DataTableColumnDef> {
-    columns
-        .iter()
-        .map(|c| DataTableColumnDef::new(&c.field, &c.header_name))
-        .collect()
-}
 
 pub fn to_row_models(rows: &[EventGridRow], columns: &[GridColumnDto]) -> Vec<DataTableRowModel> {
     rows.iter()

@@ -4,7 +4,8 @@
 
 use spectra::spectra_schema;
 
-/// Checkout orders with one personal field, so table panels have something to mask.
+/// Checkout orders with one personal field, so table panels and the explorer have something
+/// to mask, and one number, so charts can sum it.
 ///
 /// Named to sort after `platform_smoke_event`: Home lists the first five schemas by name, and
 /// the home spec expects the smoke table among them.
@@ -32,6 +33,10 @@ spectra_schema! {
             customer_email: {
                 r#type: String,
                 classification: { pii: true, safe_for_console: false },
+            },
+            amount_cents: {
+                r#type: u64,
+                classification: { pii: false, safe_for_console: true },
             },
         ],
     }

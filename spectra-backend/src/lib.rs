@@ -138,6 +138,7 @@ mod callsite_graph;
 mod dashboard;
 mod dashboard_presets;
 pub mod dashboards;
+mod explore_fields;
 #[cfg(feature = "ssr")]
 pub mod generated;
 mod query_live;
@@ -154,6 +155,10 @@ pub use dashboard::{
 pub use dashboard_presets::{
     builtin_dashboard, builtin_dashboards, dashboard_preset, dashboard_presets,
     spectra_dashboard_path, DashboardPanel, DashboardPreset,
+};
+pub use explore_fields::{
+    explore_fields, personal_quick_search, personal_value_filter, stand_in_aggregate, ExploreField,
+    FieldKind,
 };
 mod ops_error;
 pub use ops_error::{

@@ -1,13 +1,42 @@
 use leptos::prelude::*;
 use orbital_datatable::{
-    DataTable, DataTableEmptyView, DataTableEvents, DataTableFeatures, DataTableFilter,
-    DataTableFooterSlot, DataTableNoResultsView, DataTableSource, PageFetcher, PagingMode,
+    DataTable, DataTableColumnDef, DataTableFeatures, DataTableHeaderChromeConfig, DataTableSource,
+    DataTableToolbarConfig, PageFetcher, PagingMode,
 };
 use spectra_core::EventQueryResult;
 
-use super::event_grid_mapper::{to_column_defs, to_row_models};
+use super::event_grid_mapper::to_row_models;
 use super::event_log_paging::EVENT_LOG_PAGE_SIZE;
 
+/// Header for a column: a personal field reads "`field` (masked)", since its cells show `***`.
+#[must_use]
+pub fn column_header(field: &str, header: &str, personal: &[String]) -> String {
+    if personal.iter().any(|p| p == field) {
+        format!("{header} (masked)")
+    } else {
+        header.to_string()
+    }
+}
+
+/// Filters live in the explorer's toolbar, so the grid keeps only Columns and Export.
+const fn toolbar() -> DataTableToolbarConfig {
+    DataTableToolbarConfig {
+        quick_search: false,
+        filter_panel: false,
+        column_picker: true,
+        pivot: false,
+        export_menu: true,
+    }
+}
+
+fn header_chrome() -> DataTableHeaderChromeConfig {
+    DataTableHeaderChromeConfig {
+        column_filter_button: false,
+        ..DataTableHeaderChromeConfig::default()
+    }
+}
+
+/// The event explorer's Rows view.
 #[component]
 #[allow(clippy::needless_pass_by_value)]
 pub fn SpectraEventDataGrid(
@@ -17,119 +46,87 @@ pub fn SpectraEventDataGrid(
     /// Column field/header pairs when `result` is `None`.
     #[prop(default = Vec::new())]
     column_fields: Vec<(String, String)>,
-    /// Controlled filter model shared with explore queries.
-    filter: RwSignal<Option<DataTableFilter>>,
-    /// Fires when the operator changes structured filters (header or Filters panel).
-    on_filter_change: Callback<DataTableFilter>,
-    /// When true, keep DataTable toolbar only (hide thead/tbody/footer chrome).
-    #[prop(default = false)]
-    chart_mode: bool,
-    /// Server page fetcher for the event log. When set (and not `chart_mode`), the table
-    /// pages, sorts, and filters on the server and `result` rows are ignored.
+    /// Personal fields. Their cells arrive masked and their headers say so.
+    #[prop(default = Vec::new())]
+    personal: Vec<String>,
+    /// Server page fetcher for the event log. When set, the table pages and sorts on the
+    /// server and `result` rows are ignored.
     #[prop(default = None)]
     fetcher: Option<PageFetcher>,
 ) -> impl IntoView {
-    let columns = result.as_ref().map_or_else(
-        || {
-            column_fields
-                .into_iter()
-                .map(|(field, header)| orbital_datatable::DataTableColumnDef::new(field, header))
-                .collect()
-        },
-        |result| to_column_defs(&result.columns),
-    );
+    let pairs: Vec<(String, String)> = result.as_ref().map_or(column_fields, |result| {
+        result
+            .columns
+            .iter()
+            .map(|c| (c.field.clone(), c.header_name.clone()))
+            .collect()
+    });
+    let columns: Vec<DataTableColumnDef> = pairs
+        .iter()
+        .map(|(field, header)| {
+            DataTableColumnDef::new(field, column_header(field, header, &personal))
+        })
+        .collect();
 
-    let row_models = if chart_mode || fetcher.is_some() {
-        Vec::new()
-    } else if let Some(ref result) = result {
-        to_row_models(&result.rows, &result.columns)
-    } else {
-        Vec::new()
-    };
-    let items = RwSignal::new(row_models);
-
-    let features = if chart_mode {
-        DataTableFeatures::empty()
-    } else {
-        DataTableFeatures::HEADER_FILTERS
-    };
-
-    let events = DataTableEvents {
-        on_filter_change: Some(Callback::new(move |f: DataTableFilter| {
-            filter.set(Some(f.clone()));
-            on_filter_change.run(f);
-        })),
-        ..Default::default()
-    };
-
-    // Prefer Orbital `show_table_grid=false` when hosts path-patch a newer datatable.
-    // Until then, hide scroll-host/footer so chart mode keeps search/Filters/Columns/Export only.
-    let chart_chrome_css = r#"
-[data-testid="spectra-event-data-grid"][data-chart-mode="true"] .orbital-data-table__scroll-host,
-[data-testid="spectra-event-data-grid"][data-chart-mode="true"] .orbital-data-table__footer {
-    display: none !important;
-}
-"#;
-
-    if chart_mode {
-        view! {
-            <style>{chart_chrome_css}</style>
-            <div data-testid="spectra-event-data-grid" data-chart-mode="true">
-                <DataTable
-                    columns=columns
-                    items=items
-                    sortable=true
-                    features=features
-                    filter=Signal::derive(move || filter.get())
-                    data_table_events=events
-                    paging=PagingMode::None
-                >
-                    <DataTableFooterSlot slot>
-                        <span></span>
-                    </DataTableFooterSlot>
-                    <DataTableEmptyView slot>
-                        <div style="display:none" aria-hidden="true"></div>
-                    </DataTableEmptyView>
-                    <DataTableNoResultsView slot>
-                        <div style="display:none" aria-hidden="true"></div>
-                    </DataTableNoResultsView>
-                </DataTable>
-            </div>
-        }
-        .into_any()
-    } else if let Some(fetcher) = fetcher {
+    if let Some(fetcher) = fetcher {
         let data_source = DataTableSource::Server {
             fetcher,
             page_size: EVENT_LOG_PAGE_SIZE,
         };
         view! {
-            <div data-testid="spectra-event-data-grid" data-chart-mode="false">
+            <div data-testid="spectra-event-data-grid">
                 <DataTable
                     columns=columns
                     data_source=data_source
                     sortable=true
-                    features=features
-                    filter=Signal::derive(move || filter.get())
-                    data_table_events=events
+                    features=DataTableFeatures::empty()
+                    toolbar_config=toolbar()
+                    header_chrome=header_chrome()
                     paging=PagingMode::Paged
                 />
             </div>
         }
         .into_any()
     } else {
+        let rows = result
+            .as_ref()
+            .map_or_else(Vec::new, |r| to_row_models(&r.rows, &r.columns));
         view! {
-            <div data-testid="spectra-event-data-grid" data-chart-mode="false">
+            <div data-testid="spectra-event-data-grid">
                 <DataTable
                     columns=columns
-                    items=items
+                    items=RwSignal::new(rows)
                     sortable=true
-                    features=features
-                    filter=Signal::derive(move || filter.get())
-                    data_table_events=events
+                    features=DataTableFeatures::empty()
+                    toolbar_config=toolbar()
+                    header_chrome=header_chrome()
                     paging=PagingMode::Paged
                 />
             </div>
         }
         .into_any()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn personal_column_is_headed_masked_happy_path() {
+        let personal = vec!["customer_email".to_string()];
+        assert_eq!(
+            column_header("customer_email", "customer_email", &personal),
+            "customer_email (masked)"
+        );
+    }
+
+    #[test]
+    fn plain_column_keeps_its_header_sad_path() {
+        assert_eq!(column_header("status", "status", &[]), "status");
+        assert_eq!(
+            column_header("ts", "ts", &["customer_email".to_string()]),
+            "ts"
+        );
     }
 }

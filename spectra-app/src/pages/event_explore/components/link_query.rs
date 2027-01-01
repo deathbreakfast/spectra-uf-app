@@ -60,45 +60,56 @@ pub fn aggregation_for(link: &QueryLink, view: EventExploreView) -> EventAggrega
     }
 }
 
-/// Starting values for the aggregation controls. The group field seeds both Group by and
-/// Rows; the controls keep whichever the picked view shows.
+/// Bucket widths the Bucket Select offers, in seconds.
+pub const BUCKETS: [(u64, &str); 5] = [
+    (60, "1 minute"),
+    (300, "5 minutes"),
+    (900, "15 minutes"),
+    (3_600, "1 hour"),
+    (86_400, "1 day"),
+];
+
+/// Label for a bucket width: a named width, or "150 seconds" for one a link brought in.
 #[must_use]
-pub fn aggregation_seed(link: &QueryLink) -> EventAggregationSpec {
-    let (measure, measure_field) = link_measure(link);
-    EventAggregationSpec {
-        measure,
-        measure_field,
-        time_bucket_secs: Some(link.bucket.map_or(DEFAULT_BUCKET_SECS, QueryBucket::secs)),
-        group_by_field: link.group.clone(),
-        row_fields: link.group.iter().cloned().collect(),
-        pivot_field: link.split.clone(),
+pub fn bucket_label(secs: u64) -> String {
+    BUCKETS
+        .iter()
+        .find(|(s, _)| *s == secs)
+        .map_or_else(|| format!("{secs} seconds"), |(_, l)| (*l).to_string())
+}
+
+/// Measure Select value for a link measure: `count` or `sum:<field>`.
+#[must_use]
+pub fn measure_key(measure: Option<&QueryMeasure>) -> String {
+    match measure {
+        Some(QueryMeasure::Sum(field)) => format!("sum:{field}"),
+        Some(QueryMeasure::Count) | None => "count".to_string(),
     }
 }
 
-/// Copies the controls' aggregation into `link`, leaving a key unset while the controls
-/// still match its default.
-pub fn apply_aggregation(link: &mut QueryLink, spec: &EventAggregationSpec) {
-    let measure = match (spec.measure, &spec.measure_field) {
-        (EventMeasure::Sum, Some(field)) => QueryMeasure::Sum(field.clone()),
-        _ => QueryMeasure::Count,
-    };
+/// Writes a Measure Select value into `link`; a link left on Count stays without one.
+pub fn apply_measure(link: &mut QueryLink, key: &str) {
+    let measure = key
+        .strip_prefix("sum:")
+        .filter(|f| !f.is_empty())
+        .map_or(QueryMeasure::Count, |f| QueryMeasure::Sum(f.to_string()));
     if link.measure.clone().unwrap_or(QueryMeasure::Count) != measure {
         link.measure = Some(measure);
     }
-    let bucket = spec.time_bucket_secs.unwrap_or(DEFAULT_BUCKET_SECS);
-    if link.bucket.map_or(DEFAULT_BUCKET_SECS, QueryBucket::secs) != bucket {
-        link.bucket = QueryBucket::from_secs(bucket);
+}
+
+/// Writes a bucket width into `link`; the default width leaves a bare link bare.
+pub fn apply_bucket(link: &mut QueryLink, secs: u64) {
+    if link.bucket.map_or(DEFAULT_BUCKET_SECS, QueryBucket::secs) != secs {
+        link.bucket = QueryBucket::from_secs(secs);
     }
-    let group = spec
-        .group_by_field
-        .clone()
-        .or_else(|| spec.row_fields.first().cloned());
-    if link.group != group {
-        link.group = group;
-    }
-    if link.split != spec.pivot_field {
-        link.split.clone_from(&spec.pivot_field);
-    }
+}
+
+/// A field Select's value as a link field: empty means none.
+#[must_use]
+pub fn picked_field(value: &str) -> Option<String> {
+    let value = value.trim();
+    (!value.is_empty()).then(|| value.to_string())
 }
 
 #[cfg(test)]
@@ -152,21 +163,39 @@ mod tests {
     }
 
     #[test]
-    fn unchanged_controls_leave_link_alone_happy_path() {
+    fn measure_keys_round_trip_and_count_stays_bare_happy_path() {
         let bare = QueryLink::event("t");
         let mut link = bare.clone();
-        apply_aggregation(&mut link, &aggregation_seed(&bare));
+        apply_measure(&mut link, &measure_key(None));
         assert_eq!(link, bare, "a bare link stays bare");
+        apply_measure(&mut link, "sum:amount_cents");
+        assert_eq!(link.measure, Some(QueryMeasure::Sum("amount_cents".into())));
+        assert_eq!(measure_key(link.measure.as_ref()), "sum:amount_cents");
+        apply_measure(&mut link, "count");
+        assert_eq!(link.measure, Some(QueryMeasure::Count));
+    }
 
-        let mut changed = bare.clone();
-        let mut spec = aggregation_seed(&bare);
-        spec.measure = EventMeasure::Sum;
-        spec.measure_field = Some("value".into());
-        spec.time_bucket_secs = Some(300);
-        spec.group_by_field = Some("status".into());
-        apply_aggregation(&mut changed, &spec);
-        assert_eq!(changed.measure, Some(QueryMeasure::Sum("value".into())));
-        assert_eq!(changed.bucket, QueryBucket::from_secs(300));
-        assert_eq!(changed.group.as_deref(), Some("status"));
+    #[test]
+    fn sum_without_a_field_counts_sad_path() {
+        let mut link = QueryLink::event("t");
+        apply_measure(&mut link, "sum:");
+        assert_eq!(link.measure, None);
+    }
+
+    #[test]
+    fn buckets_write_only_when_changed_happy_path() {
+        let mut link = QueryLink::event("t");
+        apply_bucket(&mut link, DEFAULT_BUCKET_SECS);
+        assert_eq!(link.bucket, None);
+        apply_bucket(&mut link, 300);
+        assert_eq!(link.bucket, QueryBucket::from_secs(300));
+        assert_eq!(bucket_label(300), "5 minutes");
+        assert_eq!(bucket_label(150), "150 seconds");
+    }
+
+    #[test]
+    fn blank_field_pick_is_none_sad_path() {
+        assert_eq!(picked_field("  "), None);
+        assert_eq!(picked_field("status").as_deref(), Some("status"));
     }
 }

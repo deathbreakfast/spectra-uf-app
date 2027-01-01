@@ -167,10 +167,10 @@ fn seed_metric_callsite(recent: chrono::DateTime<Utc>) {
 
 /// Orders with a personal field, for the masked table panel story.
 fn seed_order_rows(recent: chrono::DateTime<Utc>) {
-    for (i, (status, region, email)) in [
-        ("paid", "eu-west", "ines@example.com"),
-        ("failed", "eu-west", "daniel@example.com"),
-        ("paid", "us-east", "rosa@example.com"),
+    for (i, (status, region, email, amount_cents)) in [
+        ("paid", "eu-west", "ines@example.com", 1_200_u64),
+        ("failed", "eu-west", "daniel@example.com", 4_500),
+        ("paid", "us-east", "rosa@example.com", 2_300),
     ]
     .into_iter()
     .enumerate()
@@ -183,6 +183,7 @@ fn seed_order_rows(recent: chrono::DateTime<Utc>) {
                 "status": status,
                 "region": region,
                 "customer_email": email,
+                "amount_cents": amount_cents,
             }),
             recent - chrono::Duration::minutes(i64::try_from(i).unwrap_or(0)),
         );

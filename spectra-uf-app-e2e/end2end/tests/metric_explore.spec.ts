@@ -1,4 +1,11 @@
-import { test, expect, seedAuth, waitForHydrated, expectPermissionDenied } from "./fixtures";
+import {
+  test,
+  expect,
+  seedAuth,
+  waitForHydrated,
+  expectPermissionDenied,
+  pickWindow,
+} from "./fixtures";
 
 test.describe("pw-spectra-metric-explore", () => {
   test("pw-spectra-metric-chart-happy", async ({ page }) => {
@@ -37,13 +44,14 @@ test.describe("pw-spectra-metric-explore", () => {
       { waitUntil: "domcontentloaded" },
     );
     await waitForHydrated(page);
-    await page.getByTestId("spectra-time-range-6h").click();
+    await pickWindow(page, "6h");
     await expect(page.getByTestId("spectra-metric-time-series-chart")).toBeVisible({
       timeout: 60_000,
     });
     await expect(page).toHaveURL(/[?&]window=6h(&|$)/);
-    // Selected preset uses Primary appearance; 1h should no longer be the only active control.
-    await page.getByTestId("spectra-time-range-1h").click();
+    // The explorer shares the event explorer's window picker.
+    await pickWindow(page, "1h");
+    await expect(page).toHaveURL(/[?&]window=1h(&|$)|explore$/);
     await expect(page.getByTestId("spectra-metric-time-series-chart")).toBeVisible({
       timeout: 60_000,
     });
